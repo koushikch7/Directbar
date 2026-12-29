@@ -168,8 +168,8 @@ android {
         applicationId = "com.directbar.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 4
+        versionName = "1.3.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -781,17 +781,21 @@ import android.content.res.ColorStateList
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Rect
+import android.os.Handler
+import android.os.Looper
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.View
 import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityNodeInfo
 import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.core.view.ViewCompat
+import java.lang.ref.WeakReference
 
 /**
- * Displays a compact dark inline floating pill containing all visible actions
+ * Displays a compact dark inline floating pill containing all enabled & installed actions
  * (Call, Contact, Message, WhatsApp, WhatsApp Business) in the user's exact order
  * right above any selected phone number — with no overflow menu or bottom-sheet popup.
  */
@@ -800,62 +804,184 @@ class DirectBarAccessibilityService : AccessibilityService() {
     private var windowManager: WindowManager? = null
     private var overlayView: View? = null
     private var lastShownNumber: String? = null
+    private var lastAnchorPackage: String? = null
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var pendingCheck: Runnable? = null
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+        activeInstance = WeakReference(this)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
+        val pkg = event.packageName?.toString().orEmpty()
 
         when (event.eventType) {
             AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
-                val pkg = event.packageName?.toString().orEmpty()
-                if (pkg == packageName) return
+                // Ignore system popups and the SAME app's own FloatingToolbar popup window
+                // (Android fires TYPE_WINDOW_STATE_CHANGED right when opening Copy/Share/⋮ bar).
+                if (
+                    pkg.isEmpty() ||
+                    pkg == lastAnchorPackage ||
+                    pkg == packageName ||
+                    pkg == "android" ||
+                    pkg == "com.android.systemui"
+                ) {
+                    return
+                }
                 hideOverlay()
             }
 
             AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
-                val pkg = event.packageName?.toString().orEmpty()
                 if (pkg == packageName) {
                     hideOverlay()
                     return
                 }
-
-                val fullText = event.text.joinToString(" ").ifEmpty {
-                    event.source?.text?.toString().orEmpty()
+                val candidate = extractSelection(event)
+                if (candidate != null) {
+                    scheduleEval(candidate.first, candidate.second, pkg)
+                } else {
+                    // Debounce briefly because drag-handles emit transient empty selection events
+                    scheduleRootRecheck(pkg)
                 }
-                val from = event.fromIndex
-                val to = event.toIndex
+            }
 
-                if (from < 0 || to <= from || to > fullText.length) {
-                    hideOverlay()
-                    return
+            AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED -> {
+                // Re-check active focused input when selection handles move or text clears
+                if (pkg == packageName || pkg == "android" || pkg == "com.android.systemui") return
+                if (overlayView != null && pkg == lastAnchorPackage) {
+                    scheduleRootRecheck(pkg)
                 }
-
-                val selected = fullText.substring(from, to).trim()
-                val prefs = AppPreferences(this)
-                val parsed = PhoneNumberParser.parse(
-                    rawInput = selected,
-                    defaultCountryCode = prefs.defaultCountryCode,
-                    stripTrunkZero = prefs.stripTrunkZero
-                )
-
-                if (!parsed.valid) {
-                    hideOverlay()
-                    return
-                }
-
-                val anchor = Rect()
-                event.source?.getBoundsInScreen(anchor)
-                showOverlay(parsed, anchor, prefs)
             }
         }
     }
 
-    private fun showOverlay(parsed: ParsedNumber, anchor: Rect, prefs: AppPreferences) {
-        if (overlayView != null && lastShownNumber == parsed.e164) return
+    private fun extractSelection(event: AccessibilityEvent): Pair<String, Rect>? {
+        val anchor = Rect()
+        val source = event.source
+
+        // 1. Prefer AccessibilityNodeInfo textSelectionStart/End (most accurate on ColorOS/OneUI/Pixel)
+        if (source != null) {
+            try {
+                val nodeText = source.text?.toString().orEmpty()
+                val start = source.textSelectionStart
+                val end = source.textSelectionEnd
+                if (nodeText.isNotEmpty() && start >= 0 && end > start && end <= nodeText.length) {
+                    source.getBoundsInScreen(anchor)
+                    return nodeText.substring(start, end).trim() to anchor
+                }
+            } catch (_: Exception) {
+                // Ignore stale node
+            }
+        }
+
+        // 2. Fallback to event.text + event.fromIndex/toIndex (joined without extra spaces)
+        val joined = event.text.joinToString("")
+        val from = event.fromIndex
+        val to = event.toIndex
+        if (joined.isNotEmpty() && from >= 0 && to > from && to <= joined.length) {
+            try {
+                source?.getBoundsInScreen(anchor)
+            } catch (_: Exception) {
+                // Ignore stale node
+            }
+            return joined.substring(from, to).trim() to anchor
+        }
+
+        return null
+    }
+
+    private fun extractFromFocusedNode(): Pair<String, Rect>? {
+        val root = rootInActiveWindow ?: return null
+        val focused = try {
+            root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
+        } catch (_: Exception) {
+            null
+        } ?: return null
+
+        return try {
+            val nodeText = focused.text?.toString().orEmpty()
+            val start = focused.textSelectionStart
+            val end = focused.textSelectionEnd
+            if (nodeText.isNotEmpty() && start >= 0 && end > start && end <= nodeText.length) {
+                val anchor = Rect()
+                focused.getBoundsInScreen(anchor)
+                nodeText.substring(start, end).trim() to anchor
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun scheduleEval(rawSelection: String, anchor: Rect, sourcePkg: String) {
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            val prefs = AppPreferences(this)
+            val parsed = PhoneNumberParser.parse(
+                rawInput = rawSelection,
+                defaultCountryCode = prefs.defaultCountryCode,
+                stripTrunkZero = prefs.stripTrunkZero
+            )
+            if (!parsed.valid) {
+                hideOverlay()
+                return@Runnable
+            }
+            lastAnchorPackage = sourcePkg
+            showOverlay(parsed, anchor, prefs)
+        }
+        pendingCheck = task
+        mainHandler.postDelayed(task, 50L)
+    }
+
+    private fun scheduleRootRecheck(sourcePkg: String) {
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            val fallback = extractFromFocusedNode()
+            if (fallback == null) {
+                hideOverlay()
+                return@Runnable
+            }
+            val prefs = AppPreferences(this)
+            val parsed = PhoneNumberParser.parse(
+                rawInput = fallback.first,
+                defaultCountryCode = prefs.defaultCountryCode,
+                stripTrunkZero = prefs.stripTrunkZero
+            )
+            if (!parsed.valid) {
+                hideOverlay()
+                return@Runnable
+            }
+            lastAnchorPackage = sourcePkg
+            showOverlay(parsed, fallback.second, prefs)
+        }
+        pendingCheck = task
+        mainHandler.postDelayed(task, 120L)
+    }
+
+    fun showPreviewPill() {
+        val prefs = AppPreferences(this)
+        val previewParsed = ParsedNumber(
+            valid = true,
+            rawText = "98765 43210",
+            e164 = "+\${prefs.defaultCountryCode}9876543210",
+            waDigits = "\${prefs.defaultCountryCode}9876543210"
+        )
+        lastAnchorPackage = packageName
+        hideOverlay()
+        showOverlay(previewParsed, Rect(), prefs, forceShow = true)
+    }
+
+    private fun showOverlay(
+        parsed: ParsedNumber,
+        anchor: Rect,
+        prefs: AppPreferences,
+        forceShow: Boolean = false
+    ) {
+        if (!forceShow && overlayView != null && lastShownNumber == parsed.e164) return
         hideOverlay()
 
         val wm = windowManager ?: return
@@ -867,9 +993,9 @@ class DirectBarAccessibilityService : AccessibilityService() {
         val row = pill.findViewById<LinearLayout>(R.id.pillIconRow)
         val historyStore = HistoryStore(this)
 
-        val sizePx = (40 * density).toInt()
-        val gapPx = (8 * density).toInt()
-        val padPx = (9 * density).toInt()
+        val sizePx = (38 * density).toInt()
+        val gapPx = (7 * density).toInt()
+        val padPx = (8 * density).toInt()
 
         visibleActions.forEachIndexed { idx, action ->
             val btn = ImageButton(this).apply {
@@ -909,7 +1035,6 @@ class DirectBarAccessibilityService : AccessibilityService() {
             hideOverlay()
         }
 
-        // Measure to position cleanly above the selected phone number
         val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
         pill.measure(spec, spec)
         val pillWidth = pill.measuredWidth
@@ -917,14 +1042,21 @@ class DirectBarAccessibilityService : AccessibilityService() {
 
         val screenWidth = resources.displayMetrics.widthPixels
         val marginPx = (16 * density).toInt()
-        val offsetAbovePx = (64 * density).toInt()
-        val minTopPx = (48 * density).toInt()
+        val statusBarResId = resources.getIdentifier("status_bar_height", "dimen", "android")
+        val statusBarPx = if (statusBarResId > 0) {
+            resources.getDimensionPixelSize(statusBarResId)
+        } else {
+            (36 * density).toInt()
+        }
+        val minTopPx = statusBarPx + (12 * density).toInt()
+        // Sit cleanly above Android's native FloatingToolbar (~76-88dp above selection rect)
+        val clearanceAboveSystemToolbarPx = (86 * density).toInt()
 
         val posX = ((screenWidth - pillWidth) / 2).coerceAtLeast(marginPx)
         val posY = if (!anchor.isEmpty) {
-            (anchor.top - pillHeight - offsetAbovePx).coerceAtLeast(minTopPx)
+            (anchor.top - pillHeight - clearanceAboveSystemToolbarPx).coerceAtLeast(minTopPx)
         } else {
-            (resources.displayMetrics.heightPixels * 0.28f).toInt()
+            (resources.displayMetrics.heightPixels * 0.24f).toInt().coerceAtLeast(minTopPx)
         }
 
         val params = WindowManager.LayoutParams(
@@ -964,12 +1096,32 @@ class DirectBarAccessibilityService : AccessibilityService() {
     }
 
     override fun onInterrupt() {
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
         hideOverlay()
     }
 
+    override fun onUnbind(intent: android.content.Intent?): Boolean {
+        activeInstance = null
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
+        hideOverlay()
+        return super.onUnbind(intent)
+    }
+
     override fun onDestroy() {
+        activeInstance = null
+        pendingCheck?.let { mainHandler.removeCallbacks(it) }
         hideOverlay()
         super.onDestroy()
+    }
+
+    companion object {
+        private var activeInstance: WeakReference<DirectBarAccessibilityService>? = null
+
+        fun showPreview(): Boolean {
+            val service = activeInstance?.get() ?: return false
+            service.showPreviewPill()
+            return true
+        }
     }
 }
 `,
@@ -987,9 +1139,12 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.Collections
 
 class MainActivity : AppCompatActivity() {
@@ -1005,6 +1160,20 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Android 15 edge-to-edge safe padding so title never overlaps status bar clock
+        val rootScroll = findViewById<ScrollView>(R.id.rootScrollView)
+        val basePad = (20 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(
+                basePad + bars.left,
+                basePad + bars.top,
+                basePad + bars.right,
+                basePad + bars.bottom
+            )
+            insets
+        }
 
         prefs = AppPreferences(this)
         historyStore = HistoryStore(this)
@@ -1032,6 +1201,13 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } catch (_: Exception) {
                 Toast.makeText(this, "Open Settings -> Accessibility -> DirectBar", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        findViewById<Button>(R.id.btnPreviewPill).setOnClickListener {
+            val shown = DirectBarAccessibilityService.showPreview()
+            if (!shown) {
+                Toast.makeText(this, "Enable Inline Floating Bar in Accessibility first.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -1080,6 +1256,12 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    private fun persistActionsNow() {
+        prefs.iconOrder = workingOrder
+        prefs.enabledActions = workingEnabled
+        PackageChecker.syncDirectProcessTextEntries(this, prefs)
+    }
+
     private fun refreshStatusAndHistory() {
         val waInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_PACKAGE)
         val waBizInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_BUSINESS_PACKAGE)
@@ -1113,12 +1295,14 @@ class MainActivity : AppCompatActivity() {
             cbEnabled.setOnClickListener {
                 if (cbEnabled.isChecked) {
                     workingEnabled.add(action)
+                    persistActionsNow()
                 } else {
                     if (workingEnabled.size <= 1) {
                         cbEnabled.isChecked = true
                         Toast.makeText(this, "Keep at least 1 action enabled.", Toast.LENGTH_SHORT).show()
                     } else {
                         workingEnabled.remove(action)
+                        persistActionsNow()
                     }
                 }
             }
@@ -1127,6 +1311,7 @@ class MainActivity : AppCompatActivity() {
                 isEnabled = index > 0
                 setOnClickListener {
                     Collections.swap(workingOrder, index, index - 1)
+                    persistActionsNow()
                     renderOrderList()
                 }
             }
@@ -1134,6 +1319,7 @@ class MainActivity : AppCompatActivity() {
                 isEnabled = index < workingOrder.lastIndex
                 setOnClickListener {
                     Collections.swap(workingOrder, index, index + 1)
+                    persistActionsNow()
                     renderOrderList()
                 }
             }
@@ -1148,9 +1334,11 @@ class MainActivity : AppCompatActivity() {
       language: 'xml',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootScrollView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#F6F7F9"
+    android:clipToPadding="false"
     android:padding="20dp">
 
     <LinearLayout
@@ -1188,16 +1376,34 @@ class MainActivity : AppCompatActivity() {
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Android 13+ sideloaded APK tip: if grayed out, open App Info -> 3 dots -> Allow restricted settings first."
-            android:textColor="#64748B"
+            android:textColor="#475569"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnEnableOverlay"
-            style="?attr/materialButtonOutlinedStyle"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Enable Inline Floating Bar" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnEnableOverlay"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:text="Accessibility Settings"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPreviewPill"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#0F766E"
+                android:text="Preview Pill"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -1229,14 +1435,17 @@ class MainActivity : AppCompatActivity() {
             android:layout_height="48dp"
             android:layout_marginTop="6dp"
             android:hint="91"
-            android:inputType="number" />
+            android:inputType="number"
+            android:textColor="#0F172A"
+            android:textColorHint="#64748B" />
 
         <CheckBox
             android:id="@+id/cbStripZero"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Strip leading trunk zero when adding country code" />
+            android:text="Strip leading trunk zero when adding country code"
+            android:textColor="#0F172A" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -1252,14 +1461,17 @@ class MainActivity : AppCompatActivity() {
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:hint="Hi, reaching out regarding..."
-            android:minLines="2" />
+            android:minLines="2"
+            android:textColor="#0F172A"
+            android:textColorHint="#64748B" />
 
         <CheckBox
             android:id="@+id/cbIncludeSms"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Include starter message in SMS" />
+            android:text="Include starter message in SMS"
+            android:textColor="#0F172A" />
 
         <Button
             android:id="@+id/btnSave"
@@ -1401,12 +1613,12 @@ class MainActivity : AppCompatActivity() {
       language: 'xml',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
-    android:accessibilityEventTypes="typeViewTextSelectionChanged|typeWindowStateChanged"
+    android:accessibilityEventTypes="typeViewTextSelectionChanged|typeWindowContentChanged|typeWindowStateChanged"
     android:accessibilityFeedbackType="feedbackGeneric"
     android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
     android:canRetrieveWindowContent="true"
     android:description="@string/accessibility_service_description"
-    android:notificationTimeout="100" />
+    android:notificationTimeout="80" />
 `,
     },
     {
@@ -1426,8 +1638,12 @@ class MainActivity : AppCompatActivity() {
       path: 'app/src/main/res/values/themes.xml',
       language: 'xml',
       content: `<resources>
-    <style name="Theme.DirectBar" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="Theme.DirectBar" parent="Theme.Material3.Light.NoActionBar">
         <item name="colorPrimary">#0F766E</item>
+        <item name="colorOnPrimary">#FFFFFF</item>
+        <item name="android:windowBackground">#F6F7F9</item>
+        <item name="android:statusBarColor">#F6F7F9</item>
+        <item name="android:windowLightStatusBar">true</item>
     </style>
 </resources>
 `,

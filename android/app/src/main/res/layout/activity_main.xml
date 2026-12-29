@@ -1,8 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/rootScrollView"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#F6F7F9"
+    android:clipToPadding="false"
     android:padding="20dp">
 
     <LinearLayout
@@ -40,16 +42,34 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="4dp"
             android:text="Android 13+ sideloaded APK tip: if grayed out, open App Info -> 3 dots -> Allow restricted settings first."
-            android:textColor="#64748B"
+            android:textColor="#475569"
             android:textSize="12sp" />
 
-        <Button
-            android:id="@+id/btnEnableOverlay"
-            style="?attr/materialButtonOutlinedStyle"
+        <LinearLayout
             android:layout_width="match_parent"
-            android:layout_height="46dp"
+            android:layout_height="wrap_content"
             android:layout_marginTop="10dp"
-            android:text="Enable Inline Floating Bar" />
+            android:orientation="horizontal">
+
+            <Button
+                android:id="@+id/btnEnableOverlay"
+                style="?attr/materialButtonOutlinedStyle"
+                android:layout_width="0dp"
+                android:layout_height="46dp"
+                android:layout_weight="1"
+                android:text="Accessibility Settings"
+                android:textSize="12sp" />
+
+            <Button
+                android:id="@+id/btnPreviewPill"
+                android:layout_width="wrap_content"
+                android:layout_height="46dp"
+                android:layout_marginStart="8dp"
+                android:backgroundTint="#0F766E"
+                android:text="Preview Pill"
+                android:textColor="#FFFFFF"
+                android:textSize="12sp" />
+        </LinearLayout>
 
         <TextView
             android:layout_width="wrap_content"
@@ -81,14 +101,17 @@
             android:layout_height="48dp"
             android:layout_marginTop="6dp"
             android:hint="91"
-            android:inputType="number" />
+            android:inputType="number"
+            android:textColor="#0F172A"
+            android:textColorHint="#64748B" />
 
         <CheckBox
             android:id="@+id/cbStripZero"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
-            android:text="Strip leading trunk zero when adding country code" />
+            android:text="Strip leading trunk zero when adding country code"
+            android:textColor="#0F172A" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -104,14 +127,17 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
             android:hint="Hi, reaching out regarding..."
-            android:minLines="2" />
+            android:minLines="2"
+            android:textColor="#0F172A"
+            android:textColorHint="#64748B" />
 
         <CheckBox
             android:id="@+id/cbIncludeSms"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:text="Include starter message in SMS" />
+            android:text="Include starter message in SMS"
+            android:textColor="#0F172A" />
 
         <Button
             android:id="@+id/btnSave"

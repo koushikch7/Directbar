@@ -8,9 +8,12 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.Collections
 
 class MainActivity : AppCompatActivity() {
@@ -26,6 +29,20 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+
+        // Android 15 edge-to-edge safe padding so title never overlaps status bar clock
+        val rootScroll = findViewById<ScrollView>(R.id.rootScrollView)
+        val basePad = (20 * resources.displayMetrics.density).toInt()
+        ViewCompat.setOnApplyWindowInsetsListener(rootScroll) { view, insets ->
+            val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+            view.setPadding(
+                basePad + bars.left,
+                basePad + bars.top,
+                basePad + bars.right,
+                basePad + bars.bottom
+            )
+            insets
+        }
 
         prefs = AppPreferences(this)
         historyStore = HistoryStore(this)
@@ -53,6 +70,13 @@ class MainActivity : AppCompatActivity() {
                 startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
             } catch (_: Exception) {
                 Toast.makeText(this, "Open Settings -> Accessibility -> DirectBar", Toast.LENGTH_LONG).show()
+            }
+        }
+
+        findViewById<Button>(R.id.btnPreviewPill).setOnClickListener {
+            val shown = DirectBarAccessibilityService.showPreview()
+            if (!shown) {
+                Toast.makeText(this, "Enable Inline Floating Bar in Accessibility first.", Toast.LENGTH_SHORT).show()
             }
         }
 
@@ -101,6 +125,12 @@ class MainActivity : AppCompatActivity() {
         return false
     }
 
+    private fun persistActionsNow() {
+        prefs.iconOrder = workingOrder
+        prefs.enabledActions = workingEnabled
+        PackageChecker.syncDirectProcessTextEntries(this, prefs)
+    }
+
     private fun refreshStatusAndHistory() {
         val waInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_PACKAGE)
         val waBizInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_BUSINESS_PACKAGE)
@@ -134,12 +164,14 @@ class MainActivity : AppCompatActivity() {
             cbEnabled.setOnClickListener {
                 if (cbEnabled.isChecked) {
                     workingEnabled.add(action)
+                    persistActionsNow()
                 } else {
                     if (workingEnabled.size <= 1) {
                         cbEnabled.isChecked = true
                         Toast.makeText(this, "Keep at least 1 action enabled.", Toast.LENGTH_SHORT).show()
                     } else {
                         workingEnabled.remove(action)
+                        persistActionsNow()
                     }
                 }
             }
@@ -148,6 +180,7 @@ class MainActivity : AppCompatActivity() {
                 isEnabled = index > 0
                 setOnClickListener {
                     Collections.swap(workingOrder, index, index - 1)
+                    persistActionsNow()
                     renderOrderList()
                 }
             }
@@ -155,6 +188,7 @@ class MainActivity : AppCompatActivity() {
                 isEnabled = index < workingOrder.lastIndex
                 setOnClickListener {
                     Collections.swap(workingOrder, index, index + 1)
+                    persistActionsNow()
                     renderOrderList()
                 }
             }
