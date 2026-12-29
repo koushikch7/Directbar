@@ -1,0 +1,6 @@
+{
+  "name": "DirectBar",
+  "description": "Interactive Android text-selection simulator, custom-ordered Call/SMS/WhatsApp/WhatsApp Business action bar configurator, and downloadable Android Studio Kotlin project exporter.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
