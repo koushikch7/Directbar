@@ -1,0 +1,5 @@
+<resources>
+    <string name="app_name">DirectBar</string>
+    <string name="process_text_label">DirectBar</string>
+    <string name="default_starter_message">Hi, I am reaching out regarding your inquiry.</string>
+</resources>
