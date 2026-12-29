@@ -29,7 +29,7 @@ export function ConfigureView({
   const [dropIndex, setDropIndex] = useState<number | null>(null);
   const [testerInput, setTesterInput] = useState<string>('098765 43210');
 
-  const visibleActions = getVisibleActions(settings.iconOrder, device);
+  const visibleActions = getVisibleActions(settings.iconOrder, device, settings.enabledActions);
   const testerResult = parsePhoneNumber(testerInput, settings);
   const sampleWaIntent = testerResult.valid
     ? buildAndroidIntent(
@@ -45,6 +45,18 @@ export function ConfigureView({
     const [moved] = next.splice(from, 1);
     next.splice(to, 0, moved);
     onUpdateSettings({ ...settings, iconOrder: next });
+  };
+
+  const toggleAction = (action: ActionType) => {
+    const isEnabled = settings.enabledActions.includes(action);
+    if (isEnabled && settings.enabledActions.length <= 1) {
+      onNotify('Keep at least 1 action enabled.', 'info');
+      return;
+    }
+    const nextEnabled = isEnabled
+      ? settings.enabledActions.filter((a) => a !== action)
+      : [...settings.enabledActions, action];
+    onUpdateSettings({ ...settings, enabledActions: nextEnabled });
   };
 
   const handleDrop = (targetIdx: number) => {
@@ -97,9 +109,9 @@ export function ConfigureView({
       <section className="bg-white rounded-2xl border border-[#E2E6EC] p-6">
         <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-5">
           <div>
-            <h2 className="text-base font-semibold text-[#0F172A]">Live floating bar preview</h2>
+            <h2 className="text-base font-semibold text-[#0F172A]">Inline floating bar preview</h2>
             <p className="mt-0.5 text-sm text-[#475569]">
-              Matches what appears on Android when you highlight a number and tap DirectBar.
+              Matches the compact dark icon pill shown above your selected number — no overflow menu or popup sheet needed.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs">
@@ -130,43 +142,85 @@ export function ConfigureView({
           </div>
         </div>
 
-        <div className="rounded-2xl bg-[#F6F7F9] border border-[#E2E6EC] p-6 flex flex-col items-center">
-          <div className="w-full max-w-md bg-white rounded-3xl shadow-md shadow-slate-900/5 border border-[#E2E6EC] p-5">
-            <div className="text-center font-mono text-sm font-semibold text-[#0F172A] tabular-nums mb-4">
-              {testerResult.valid ? testerResult.e164 : '+919876543210'}
-            </div>
-            <div
-              className="grid gap-2"
-              style={{ gridTemplateColumns: `repeat(${visibleActions.length}, minmax(0, 1fr))` }}
-            >
+        <div className="rounded-2xl bg-[#0B0F17] border border-slate-800 p-6 flex flex-col items-center gap-4">
+          {visibleActions.length > 0 ? (
+            <div className="inline-flex items-center gap-1.5 bg-[#1F242D] border border-white/10 rounded-full px-3 py-2 shadow-xl shadow-black/40">
               {visibleActions.map((action) => {
                 const meta = ACTION_META[action];
                 return (
-                  <div key={action} className="flex flex-col items-center py-2">
-                    <span
-                      className="w-12 h-12 rounded-2xl flex items-center justify-center"
-                      style={{ backgroundColor: meta.bgTint, color: meta.color }}
-                    >
-                      <ActionGlyph action={action} size={22} />
-                    </span>
-                    <span className="mt-2 text-xs font-medium text-[#0F172A] whitespace-nowrap">
-                      {meta.shortLabel}
-                    </span>
+                  <div
+                    key={action}
+                    title={meta.label}
+                    className="w-10 h-10 rounded-full flex items-center justify-center"
+                    style={{ backgroundColor: meta.color, color: '#FFFFFF' }}
+                  >
+                    <ActionGlyph action={action} size={18} />
                   </div>
                 );
               })}
+              <span className="ml-1 pl-2.5 pr-1 border-l border-white/15 text-xs font-medium text-slate-200 whitespace-nowrap">
+                Copy
+              </span>
             </div>
+          ) : (
+            <div className="text-xs text-amber-300 bg-amber-950/60 border border-amber-700/40 rounded-xl px-4 py-2.5">
+              No actions currently visible. Enable another icon or mark WhatsApp as installed.
+            </div>
+          )}
+          <div className="font-mono text-base font-medium text-emerald-400 bg-sky-900/50 px-3 py-1 rounded tabular-nums">
+            {testerResult.valid ? testerResult.e164 : '+919876543210'}
           </div>
         </div>
+
+        <p className="mt-4 text-xs text-[#64748B] leading-relaxed">
+          Android prevents third-party apps from rearranging or inserting colored icons directly inside the OS&apos;s own <span className="font-mono">FloatingToolbar</span>. DirectBar solves this with an inline Accessibility overlay pill containing Call, Contact, Message, WhatsApp, and WhatsApp Business in your exact order — plus zero-popup direct <span className="font-mono">ACTION_PROCESS_TEXT</span> shortcuts in the overflow menu.
+        </p>
       </section>
 
-      {/* Drag & Drop Icon Order */}
+      {/* Drag & Drop Icon Order & Visibility */}
       <section className="bg-white rounded-2xl border border-[#E2E6EC] p-6">
-        <div className="mb-4">
-          <h2 className="text-base font-semibold text-[#0F172A]">Action icon order</h2>
-          <p className="mt-1 text-sm text-[#475569]">
-            Drag rows or use the arrow buttons to set your preferred display sequence from left to right.
-          </p>
+        <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+          <div>
+            <h2 className="text-base font-semibold text-[#0F172A]">Action icons &amp; order</h2>
+            <p className="mt-1 text-sm text-[#475569]">
+              Uncheck any action (including Call, Contact, or Message) to hide it. Drag rows or use arrows to reorder.
+            </p>
+          </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSettings({ ...settings, enabledActions: ['whatsapp'] });
+                onNotify('Showing WhatsApp only');
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+            >
+              WhatsApp only
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSettings({ ...settings, enabledActions: ['whatsapp', 'whatsapp_business'] });
+                onNotify('Showing WhatsApp & Business only');
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+            >
+              WhatsApp + Business
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                onUpdateSettings({
+                  ...settings,
+                  enabledActions: ['call', 'contact', 'sms', 'whatsapp', 'whatsapp_business'],
+                });
+                onNotify('Showing all 5 actions');
+              }}
+              className="px-3 py-1.5 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+            >
+              Show all
+            </button>
+          </div>
         </div>
 
         <ul className="space-y-2">
@@ -174,7 +228,8 @@ export function ConfigureView({
             const meta = ACTION_META[action];
             const isDragging = dragIndex === index;
             const isDropTarget = dropIndex === index && dragIndex !== index;
-            const isInstalled = visibleActions.includes(action);
+            const isEnabled = settings.enabledActions.includes(action);
+            const isVisible = visibleActions.includes(action);
 
             return (
               <li
@@ -196,19 +251,28 @@ export function ConfigureView({
                     ? 'opacity-50 border-[#0F766E] bg-[#F0FDFA]'
                     : isDropTarget
                     ? 'border-[#0F766E] bg-[#F8FAFC]'
-                    : 'border-[#E2E6EC] bg-white hover:border-[#CBD5E1]'
+                    : isEnabled
+                    ? 'border-[#E2E6EC] bg-white hover:border-[#CBD5E1]'
+                    : 'border-[#E2E6EC] bg-[#F8FAFC] opacity-75'
                 }`}
               >
                 <div className="flex items-center gap-3 min-w-0">
                   <GripVertical size={18} className="text-[#94A3B8] shrink-0" aria-hidden="true" />
+                  <input
+                    type="checkbox"
+                    checked={isEnabled}
+                    onChange={() => toggleAction(action)}
+                    aria-label={`Show ${meta.label}`}
+                    className="h-4 w-4 accent-[#0F766E] cursor-pointer shrink-0"
+                  />
                   <span className="font-mono text-xs text-[#64748B] w-5 tabular-nums">
                     {index + 1}.
                   </span>
                   <span
                     className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
                     style={{
-                      backgroundColor: isInstalled ? meta.bgTint : '#F1F5F9',
-                      color: isInstalled ? meta.color : '#94A3B8',
+                      backgroundColor: isVisible ? meta.bgTint : '#F1F5F9',
+                      color: isVisible ? meta.color : '#94A3B8',
                     }}
                   >
                     <ActionGlyph action={action} size={18} />
@@ -216,11 +280,13 @@ export function ConfigureView({
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 text-sm font-semibold text-[#0F172A]">
                       <span>{meta.label}</span>
-                      {meta.requiresInstallCheck && (
+                      {!isEnabled ? (
+                        <span className="text-xs font-normal text-[#64748B]">· Hidden by user</span>
+                      ) : meta.requiresInstallCheck ? (
                         <span className="text-xs font-normal text-[#64748B]">
-                          · {isInstalled ? 'Installed' : 'Hidden (not installed)'}
+                          · {isVisible ? 'Installed' : 'Hidden (not installed)'}
                         </span>
-                      )}
+                      ) : null}
                     </div>
                     <div className="text-xs text-[#64748B] truncate">
                       {meta.description}

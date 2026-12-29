@@ -7,18 +7,28 @@ export const ACTION_META: Record<ActionType, ActionMeta> = {
     shortLabel: 'Call',
     description: 'Opens the system dialer pre-filled with the number.',
     androidPackage: null,
-    color: '#2563EB',
-    bgTint: '#EFF6FF',
+    color: '#16A34A',
+    bgTint: '#F0FDF4',
+    requiresInstallCheck: false,
+  },
+  contact: {
+    id: 'contact',
+    label: 'Contact',
+    shortLabel: 'Contact',
+    description: 'Opens Add to Contacts with the number pre-filled.',
+    androidPackage: null,
+    color: '#0284C7',
+    bgTint: '#F0F9FF',
     requiresInstallCheck: false,
   },
   sms: {
     id: 'sms',
-    label: 'SMS',
+    label: 'Message',
     shortLabel: 'SMS',
     description: 'Opens the default messaging app for a text message.',
     androidPackage: null,
-    color: '#4F46E5',
-    bgTint: '#EEF2FF',
+    color: '#2563EB',
+    bgTint: '#EFF6FF',
     requiresInstallCheck: false,
   },
   whatsapp: {
@@ -44,7 +54,8 @@ export const ACTION_META: Record<ActionType, ActionMeta> = {
 };
 
 export const DEFAULT_SETTINGS: AppSettings = {
-  iconOrder: ['call', 'sms', 'whatsapp', 'whatsapp_business'],
+  iconOrder: ['call', 'contact', 'sms', 'whatsapp', 'whatsapp_business'],
+  enabledActions: ['call', 'contact', 'sms', 'whatsapp', 'whatsapp_business'],
   defaultCountryCode: '91',
   stripTrunkZero: true,
   starterMessage: 'Hi, I am reaching out regarding your inquiry.',
@@ -54,7 +65,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
 export const DEFAULT_DEVICE: SimulatedDevice = {
   installedWhatsApp: true,
   installedWhatsAppBusiness: true,
-  activeSampleApp: 'browser',
+  activeSampleApp: 'dialer',
   customText:
     'Delivery partner Rajesh: 098765 43210\nInternational desk: +1 (415) 555-0194\nNot a phone number: Order #88412',
 };

@@ -4,6 +4,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.widget.Toast
 import java.net.URLEncoder
 
@@ -25,6 +26,11 @@ object ActionExecutor {
 
         val intent = when (action) {
             ActionType.CALL -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:${parsed.e164}"))
+
+            ActionType.CONTACT -> Intent(Intent.ACTION_INSERT).apply {
+                type = ContactsContract.Contacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.PHONE, parsed.e164)
+            }
 
             ActionType.SMS -> {
                 val smsUri = Uri.parse("smsto:${parsed.e164}")
@@ -65,7 +71,11 @@ object ActionExecutor {
                     rawText = parsed.rawText,
                     e164 = parsed.e164,
                     actionId = action.id,
-                    messageSent = if (action == ActionType.CALL || (action == ActionType.SMS && !prefs.includeMessageInSms)) "" else resolvedMsg,
+                    messageSent = if (
+                        action == ActionType.CALL ||
+                        action == ActionType.CONTACT ||
+                        (action == ActionType.SMS && !prefs.includeMessageInSms)
+                    ) "" else resolvedMsg,
                     timestampMs = System.currentTimeMillis()
                 )
             )

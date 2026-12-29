@@ -8,6 +8,7 @@ import {
   Globe,
   Mail,
   PenLine,
+  Phone,
   Signal,
   SlidersHorizontal,
   StickyNote,
@@ -43,6 +44,7 @@ interface SimulatorViewProps {
 }
 
 const SAMPLE_TABS: Array<{ id: SampleScreen; label: string; icon: typeof Globe }> = [
+  { id: 'dialer', label: 'Dialer', icon: Phone },
   { id: 'browser', label: 'Browser', icon: Globe },
   { id: 'email', label: 'Email', icon: Mail },
   { id: 'notes', label: 'Notes', icon: StickyNote },
@@ -60,36 +62,27 @@ export function SimulatorView({
   pendingRelaunch,
 }: SimulatorViewProps) {
   const [selectedRaw, setSelectedRaw] = useState<string>('98765 43210');
-  const [selectionToolbarOpen, setSelectionToolbarOpen] = useState<boolean>(true);
-  const [actionBarOpen, setActionBarOpen] = useState<boolean>(false);
   const [launchedIntent, setLaunchedIntent] = useState<BuiltIntent | null>(null);
   const [lastCopied, setLastCopied] = useState<string | null>(null);
   const customTextareaRef = useRef<HTMLTextAreaElement | null>(null);
 
   const parsed: ParsedPhoneResult = parsePhoneNumber(selectedRaw, settings);
-  const visibleActions = getVisibleActions(settings.iconOrder, device);
+  const visibleActions = getVisibleActions(settings.iconOrder, device, settings.enabledActions);
   const hiddenApps: string[] = [];
-  if (!device.installedWhatsApp) hiddenApps.push('WhatsApp');
-  if (!device.installedWhatsAppBusiness) hiddenApps.push('WhatsApp Business');
+  if (settings.enabledActions.includes('whatsapp') && !device.installedWhatsApp) hiddenApps.push('WhatsApp');
+  if (settings.enabledActions.includes('whatsapp_business') && !device.installedWhatsAppBusiness) {
+    hiddenApps.push('WhatsApp Business');
+  }
 
   useEffect(() => {
     if (!pendingRelaunch) return;
     setSelectedRaw(pendingRelaunch.number);
-    setSelectionToolbarOpen(false);
     setLaunchedIntent(null);
-    setActionBarOpen(true);
   }, [pendingRelaunch]);
 
-  const handleSelectText = (raw: string, openBarImmediately = false) => {
+  const handleSelectText = (raw: string) => {
     setSelectedRaw(raw);
     setLaunchedIntent(null);
-    if (openBarImmediately) {
-      setSelectionToolbarOpen(false);
-      setActionBarOpen(true);
-    } else {
-      setSelectionToolbarOpen(true);
-      setActionBarOpen(false);
-    }
   };
 
   const handleProcessCustomSelection = () => {
@@ -97,15 +90,15 @@ export function SimulatorView({
     if (el && el.selectionStart !== el.selectionEnd) {
       const snippet = el.value.slice(el.selectionStart, el.selectionEnd).trim();
       if (snippet) {
-        handleSelectText(snippet, true);
+        handleSelectText(snippet);
         return;
       }
     }
     const phoneMatch = device.customText.match(/(\+?\d[\d\s\-()]{6,}\d)/);
     if (phoneMatch) {
-      handleSelectText(phoneMatch[1].trim(), true);
+      handleSelectText(phoneMatch[1].trim());
     } else {
-      handleSelectText(device.customText.trim() || '', true);
+      handleSelectText(device.customText.trim() || '');
     }
   };
 
@@ -113,7 +106,6 @@ export function SimulatorView({
     if (!parsed.valid) return;
     const intent = buildAndroidIntent(action, parsed, settings);
     setLaunchedIntent(intent);
-    setActionBarOpen(false);
 
     onRecordHistory({
       id: `hist-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
@@ -125,7 +117,7 @@ export function SimulatorView({
       messageSent: intent.messageText,
       timestamp: new Date().toISOString(),
     });
-    onNotify(`Launched ${intent.displayLabel} intent (${parsed.e164})`);
+    onNotify(`Launched ${intent.displayLabel} directly (${parsed.e164})`);
   };
 
   const handleCopy = async (text: string, label: string) => {
@@ -148,12 +140,24 @@ export function SimulatorView({
     onUpdateSettings({ ...settings, iconOrder: next });
   };
 
+  const toggleAction = (action: ActionType) => {
+    const isEnabled = settings.enabledActions.includes(action);
+    if (isEnabled && settings.enabledActions.length <= 1) {
+      onNotify('Keep at least 1 action enabled.', 'info');
+      return;
+    }
+    const nextEnabled = isEnabled
+      ? settings.enabledActions.filter((a) => a !== action)
+      : [...settings.enabledActions, action];
+    onUpdateSettings({ ...settings, enabledActions: nextEnabled });
+  };
+
   const renderClickableToken = (value: string, label?: string) => {
     const isSelected = selectedRaw === value;
     return (
       <button
         type="button"
-        onClick={() => handleSelectText(value, false)}
+        onClick={() => handleSelectText(value)}
         className={`inline font-mono tabular-nums px-1 py-0.5 rounded transition-colors cursor-pointer text-left ${
           isSelected
             ? 'bg-[#0F766E]/18 text-[#0F172A] ring-1 ring-[#0F766E]/40'
@@ -166,22 +170,24 @@ export function SimulatorView({
     );
   };
 
+  const isDarkScreen = device.activeSampleApp === 'dialer';
+
   return (
     <div className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8">
       {/* Crisp Page Header */}
       <div className="mb-8 flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-[#0F172A] text-balance">
-            Android text-selection simulator
+            Inline floating bar simulator
           </h1>
           <p className="mt-2 text-[15px] text-[#475569] max-w-2xl leading-relaxed">
-            Tap any phone number inside the phone screen to see Android&apos;s selection menu, then open DirectBar to verify custom icon order and live WhatsApp install checks.
+            See your custom-ordered Call, Contact, Message, WhatsApp, and WhatsApp Business icons together in a single floating pill — no separate menu or popup required.
           </p>
         </div>
         <div className="text-xs text-[#64748B] flex items-center gap-2 whitespace-nowrap shrink-0 tabular-nums">
           <span>Default +{settings.defaultCountryCode}</span>
           <span aria-hidden="true">·</span>
-          <span>{visibleActions.length} of 4 icons visible</span>
+          <span>{visibleActions.length} of {settings.iconOrder.length} icons visible</span>
         </div>
       </div>
 
@@ -190,21 +196,37 @@ export function SimulatorView({
         {/* LEFT FOCAL ANCHOR: Realistic Android Handset Frame */}
         <div className="flex flex-col items-center">
           <div className="w-full max-w-[376px] rounded-[40px] bg-[#0F172A] p-3 shadow-xl shadow-slate-900/15">
-            <div className="relative rounded-[30px] bg-[#F8FAFC] overflow-hidden flex flex-col min-h-[620px]">
+            <div
+              className={`relative rounded-[30px] overflow-hidden flex flex-col min-h-[630px] ${
+                isDarkScreen ? 'bg-[#090B0E] text-white' : 'bg-[#F8FAFC] text-[#0F172A]'
+              }`}
+            >
               {/* Android Status Bar */}
-              <div className="px-6 pt-3 pb-2 flex items-center justify-between text-[12px] font-medium text-[#0F172A] bg-white">
-                <span className="tabular-nums font-semibold">9:41</span>
-                <div className="w-16 h-4 rounded-full bg-[#0F172A]" aria-hidden="true" />
-                <div className="flex items-center gap-1.5 text-[#334155]">
+              <div
+                className={`px-6 pt-3 pb-2 flex items-center justify-between text-[12px] font-medium ${
+                  isDarkScreen ? 'bg-[#090B0E] text-white' : 'bg-white text-[#0F172A]'
+                }`}
+              >
+                <span className="tabular-nums font-semibold">23:40</span>
+                <div className="w-16 h-4 rounded-full bg-black" aria-hidden="true" />
+                <div className={`flex items-center gap-1.5 ${isDarkScreen ? 'text-slate-200' : 'text-[#334155]'}`}>
                   <Signal size={13} aria-hidden="true" />
                   <Wifi size={13} aria-hidden="true" />
                   <Battery size={14} aria-hidden="true" />
                 </div>
               </div>
 
-              {/* Sample App Switcher (inside handset top chrome) */}
-              <div className="px-3 py-2 bg-white border-b border-[#E2E6EC]">
-                <div className="grid grid-cols-4 gap-1 bg-[#F1F5F9] p-1 rounded-lg">
+              {/* Sample App Switcher */}
+              <div
+                className={`px-2.5 py-2 border-b ${
+                  isDarkScreen ? 'bg-[#090B0E] border-white/10' : 'bg-white border-[#E2E6EC]'
+                }`}
+              >
+                <div
+                  className={`grid grid-cols-5 gap-0.5 p-1 rounded-lg ${
+                    isDarkScreen ? 'bg-white/10' : 'bg-[#F1F5F9]'
+                  }`}
+                >
                   {SAMPLE_TABS.map((tab) => {
                     const Icon = tab.icon;
                     const active = device.activeSampleApp === tab.id;
@@ -216,14 +238,18 @@ export function SimulatorView({
                           onUpdateDevice({ ...device, activeSampleApp: tab.id });
                           setLaunchedIntent(null);
                         }}
-                        className={`flex items-center justify-center gap-1 py-1.5 px-1.5 rounded-md text-[11px] font-medium whitespace-nowrap transition-colors cursor-pointer min-h-[32px] ${
+                        className={`flex flex-col items-center justify-center py-1 px-1 rounded-md text-[10px] font-medium whitespace-nowrap transition-colors cursor-pointer min-h-[36px] ${
                           active
-                            ? 'bg-white text-[#0F172A] shadow-sm'
+                            ? isDarkScreen
+                              ? 'bg-white text-[#0F172A] shadow-sm'
+                              : 'bg-white text-[#0F172A] shadow-sm'
+                            : isDarkScreen
+                            ? 'text-slate-300 hover:text-white'
                             : 'text-[#64748B] hover:text-[#0F172A]'
                         }`}
                       >
                         <Icon size={12} aria-hidden="true" />
-                        <span>{tab.label}</span>
+                        <span className="mt-0.5">{tab.label}</span>
                       </button>
                     );
                   })}
@@ -232,36 +258,139 @@ export function SimulatorView({
 
               {/* Simulated Screen Content */}
               <div className="relative flex-1 p-4 flex flex-col">
-                {selectionToolbarOpen && (
-                  <div
-                    role="toolbar"
-                    aria-label="Android text selection toolbar"
-                    className="mb-3 animate-bar-enter bg-[#1E293B] text-white rounded-2xl shadow-lg shadow-slate-900/20 px-1.5 py-1 flex items-center justify-between gap-1"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => handleCopy(selectedRaw, 'selected text')}
-                      className="px-3 py-2 text-xs font-medium text-slate-200 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                {/* Inline Floating Pill Toolbar — All visible reorderable icons together in 1 row! */}
+                {parsed.valid && visibleActions.length > 0 && (
+                  <div className="mb-3 animate-bar-enter">
+                    <div
+                      role="toolbar"
+                      aria-label="DirectBar inline floating icon bar"
+                      className="mx-auto flex items-center justify-between gap-1 bg-[#1E232B] border border-white/10 text-white rounded-full shadow-xl shadow-black/35 px-2.5 py-2"
                     >
-                      Copy
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => onNotify('Simulated Android Share sheet opened', 'info')}
-                      className="px-3 py-2 text-xs font-medium text-slate-200 hover:text-white rounded-xl hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      Share
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectionToolbarOpen(false);
-                        setActionBarOpen(true);
-                      }}
-                      className="px-3.5 py-2 text-xs font-semibold bg-[#0F766E] hover:bg-[#14B8A6] text-white rounded-xl transition-colors cursor-pointer whitespace-nowrap"
-                    >
-                      DirectBar
-                    </button>
+                      <div className="flex items-center gap-1.5">
+                        {visibleActions.map((action) => {
+                          const meta = ACTION_META[action];
+                          return (
+                            <button
+                              key={action}
+                              type="button"
+                              onClick={() => handleTriggerAction(action)}
+                              title={`Open ${meta.label} (${parsed.e164})`}
+                              aria-label={`${meta.label} ${parsed.e164}`}
+                              className="w-9 h-9 rounded-full flex items-center justify-center transition-transform hover:scale-105 active:scale-95 cursor-pointer shrink-0"
+                              style={{ backgroundColor: meta.color, color: '#FFFFFF' }}
+                            >
+                              <ActionGlyph action={action} size={17} />
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <div className="flex items-center gap-1 pl-2 ml-0.5 border-l border-white/15 shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => handleCopy(selectedRaw, 'selected text')}
+                          className="px-2 py-1.5 text-[11px] font-medium text-slate-200 hover:text-white rounded-lg hover:bg-white/10 transition-colors cursor-pointer whitespace-nowrap"
+                        >
+                          Copy
+                        </button>
+                      </div>
+                    </div>
+                    {hiddenApps.length > 0 && (
+                      <div
+                        className={`mt-1.5 text-center text-[10.5px] ${
+                          isDarkScreen ? 'text-slate-400' : 'text-[#64748B]'
+                        }`}
+                      >
+                        Hidden (not installed): {hiddenApps.join(', ')}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {parsed.valid && visibleActions.length === 0 && (
+                  <div className="mb-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-900">
+                    No actions visible. Enable another icon or turn on WhatsApp in Simulated installed apps.
+                  </div>
+                )}
+
+                {!parsed.valid && (
+                  <div className="mb-3 rounded-xl bg-amber-50 border border-amber-200 p-2.5 text-xs text-amber-900">
+                    {parsed.error}
+                  </div>
+                )}
+
+                {/* Sample Screen 0: Dialer (Matches user's real screenshot!) */}
+                {device.activeSampleApp === 'dialer' && (
+                  <div className="flex-1 flex flex-col justify-between pt-2">
+                    <div className="space-y-2.5 text-[13px] font-medium text-sky-400 px-1">
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAction('contact')}
+                        className="block hover:underline cursor-pointer text-left"
+                      >
+                        New contact
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAction('sms')}
+                        className="block hover:underline cursor-pointer text-left"
+                      >
+                        Send message
+                      </button>
+                    </div>
+
+                    <div className="my-4 text-center">
+                      <div className="inline-flex flex-col items-center">
+                        <span className="font-mono text-2xl font-medium tracking-wide text-emerald-400 bg-sky-900/55 px-3 py-1 rounded-lg tabular-nums">
+                          {selectedRaw}
+                        </span>
+                        <span className="mt-1 text-[11px] text-slate-400">
+                          {parsed.valid ? `Normalized: ${parsed.e164}` : 'Not a valid phone number'}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Minimal Dialer Keypad */}
+                    <div className="grid grid-cols-3 gap-y-2.5 text-center pb-2">
+                      {[
+                        ['1', ''],
+                        ['2', 'ABC'],
+                        ['3', 'DEF'],
+                        ['4', 'GHI'],
+                        ['5', 'JKL'],
+                        ['6', 'MNO'],
+                        ['7', 'PQRS'],
+                        ['8', 'TUV'],
+                        ['9', 'WXYZ'],
+                        ['*', ''],
+                        ['0', '+'],
+                        ['#', ''],
+                      ].map(([digit, letters]) => (
+                        <div key={digit} className="py-1">
+                          <div className="text-xl font-normal text-white leading-tight">{digit}</div>
+                          <div className="text-[9px] text-slate-400 h-3">{letters}</div>
+                        </div>
+                      ))}
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-1 pt-2 pb-1">
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAction('call')}
+                        className="py-2.5 rounded-l-full bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Phone size={13} aria-hidden="true" />
+                        <span>SIM 1</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleTriggerAction('call')}
+                        className="py-2.5 rounded-r-full bg-emerald-600 hover:bg-emerald-500 text-xs font-medium text-white flex items-center justify-center gap-1.5 cursor-pointer"
+                      >
+                        <Phone size={13} aria-hidden="true" />
+                        <span>SIM 2</span>
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -321,9 +450,6 @@ export function SimulatorView({
                         For UK customs confirmation, please message{' '}
                         {renderClickableToken('+44 7700 900123', 'UK phone number')}.
                       </p>
-                      <p className="text-[#64748B] text-xs pt-2">
-                        Tap either number above to select it and trigger DirectBar.
-                      </p>
                     </div>
                   </div>
                 )}
@@ -360,7 +486,7 @@ export function SimulatorView({
                 {device.activeSampleApp === 'custom' && (
                   <div className="bg-white rounded-2xl border border-[#E2E6EC] p-4 space-y-3">
                     <label htmlFor="custom-phone-input" className="block text-xs font-medium text-[#475569]">
-                      Paste any message or phone number, highlight it, and run DirectBar
+                      Paste any message or phone number, highlight it, and update the floating pill
                     </label>
                     <textarea
                       id="custom-phone-input"
@@ -375,120 +501,19 @@ export function SimulatorView({
                       onClick={handleProcessCustomSelection}
                       className="w-full py-2.5 px-4 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-semibold transition-colors cursor-pointer min-h-[44px]"
                     >
-                      Run DirectBar on selection
+                      Select number
                     </button>
-                  </div>
-                )}
-
-                {/* Quiet helper prompt when no overlay is open */}
-                {!actionBarOpen && !launchedIntent && (
-                  <div className="mt-auto pt-4">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setSelectionToolbarOpen(false);
-                        setActionBarOpen(true);
-                      }}
-                      className="w-full py-2.5 px-4 rounded-xl border border-[#CBD5E1] bg-white hover:bg-[#F1F5F9] text-[#0F172A] text-xs font-medium transition-colors cursor-pointer min-h-[44px] flex items-center justify-center gap-2"
-                    >
-                      <span>Open DirectBar for</span>
-                      <span className="font-mono tabular-nums text-[#0F766E]">{selectedRaw || 'selection'}</span>
-                    </button>
-                  </div>
-                )}
-
-                {/* DirectBar Translucent Bottom Action Sheet Overlay */}
-                {actionBarOpen && (
-                  <div className="absolute inset-0 bg-slate-900/35 backdrop-blur-[1px] flex items-end">
-                    <div
-                      role="dialog"
-                      aria-modal="true"
-                      aria-label="DirectBar quick action bar"
-                      className="w-full bg-white rounded-t-3xl p-5 shadow-2xl animate-sheet-enter"
-                    >
-                      <div className="w-10 h-1 bg-slate-300 rounded-full mx-auto mb-4" aria-hidden="true" />
-
-                      <div className="flex items-start justify-between gap-3">
-                        <div className="min-w-0">
-                          <div className="text-[11px] font-medium text-[#64748B]">
-                            {parsed.valid ? 'Selected phone number' : 'Invalid selection'}
-                          </div>
-                          <div className="mt-0.5 font-mono text-lg font-semibold text-[#0F172A] tabular-nums truncate">
-                            {parsed.valid ? parsed.e164 : selectedRaw || 'Empty text'}
-                          </div>
-                          {parsed.valid && (parsed.appliedDefaultCountryCode || parsed.strippedLeadingZero) && (
-                            <div className="mt-1 text-[11px] text-[#0F766E]">
-                              {parsed.appliedDefaultCountryCode
-                                ? `Added +${settings.defaultCountryCode}`
-                                : ''}
-                              {parsed.appliedDefaultCountryCode && parsed.strippedLeadingZero ? ' · ' : ''}
-                              {parsed.strippedLeadingZero ? 'Stripped leading 0' : ''}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => setActionBarOpen(false)}
-                          aria-label="Close DirectBar"
-                          className="p-2 rounded-full text-[#64748B] hover:text-[#0F172A] hover:bg-slate-100 cursor-pointer min-w-[36px] min-h-[36px] flex items-center justify-center"
-                        >
-                          <X size={18} />
-                        </button>
-                      </div>
-
-                      {!parsed.valid ? (
-                        <div className="mt-4 rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-                          {parsed.error}
-                        </div>
-                      ) : (
-                        <>
-                          {/* User-Ordered Action Icons */}
-                          <div
-                            className="mt-5 grid gap-2"
-                            style={{ gridTemplateColumns: `repeat(${visibleActions.length}, minmax(0, 1fr))` }}
-                          >
-                            {visibleActions.map((action) => {
-                              const meta = ACTION_META[action];
-                              return (
-                                <button
-                                  key={action}
-                                  type="button"
-                                  onClick={() => handleTriggerAction(action)}
-                                  className="group flex flex-col items-center justify-center py-3 px-1 rounded-2xl hover:bg-slate-50 active:scale-[0.97] transition-all cursor-pointer min-h-[76px]"
-                                >
-                                  <span
-                                    className="w-12 h-12 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-105"
-                                    style={{ backgroundColor: meta.bgTint, color: meta.color }}
-                                  >
-                                    <ActionGlyph action={action} size={22} />
-                                  </span>
-                                  <span className="mt-2 text-[11px] font-medium text-[#0F172A] whitespace-nowrap truncate max-w-full">
-                                    {meta.shortLabel}
-                                  </span>
-                                </button>
-                              );
-                            })}
-                          </div>
-
-                          {hiddenApps.length > 0 && (
-                            <p className="mt-3 pt-3 border-t border-[#F1F5F9] text-[11px] text-[#64748B] text-center">
-                              Hidden because not installed: {hiddenApps.join(', ')}
-                            </p>
-                          )}
-                        </>
-                      )}
-                    </div>
                   </div>
                 )}
 
                 {/* Intent Launch Confirmation Sheet */}
                 {launchedIntent && (
-                  <div className="absolute inset-0 bg-slate-900/40 backdrop-blur-[1px] flex items-end">
+                  <div className="absolute inset-0 bg-slate-900/50 backdrop-blur-[1px] flex items-end">
                     <div
                       role="dialog"
                       aria-modal="true"
                       aria-label="Simulated Android intent launched"
-                      className="w-full bg-white rounded-t-3xl p-5 shadow-2xl animate-sheet-enter space-y-4"
+                      className="w-full bg-white text-[#0F172A] rounded-t-3xl p-5 shadow-2xl animate-sheet-enter space-y-4"
                     >
                       <div className="flex items-center justify-between">
                         <div className="flex items-center gap-2.5">
@@ -503,10 +528,10 @@ export function SimulatorView({
                           </span>
                           <div>
                             <div className="text-sm font-semibold text-[#0F172A]">
-                              Opening {launchedIntent.displayLabel}
+                              Opening {launchedIntent.displayLabel} directly
                             </div>
                             <div className="text-[11px] text-[#64748B]">
-                              Logged to recent history
+                              Single-tap launch · Logged to recent history
                             </div>
                           </div>
                         </div>
@@ -562,8 +587,15 @@ export function SimulatorView({
               </div>
 
               {/* Android Navigation Gesture Bar */}
-              <div className="py-2.5 bg-white flex items-center justify-center border-t border-[#F1F5F9]">
-                <div className="w-28 h-1 rounded-full bg-slate-300" aria-hidden="true" />
+              <div
+                className={`py-2.5 flex items-center justify-center border-t ${
+                  isDarkScreen ? 'bg-[#090B0E] border-white/10' : 'bg-white border-[#F1F5F9]'
+                }`}
+              >
+                <div
+                  className={`w-28 h-1 rounded-full ${isDarkScreen ? 'bg-slate-600' : 'bg-slate-300'}`}
+                  aria-hidden="true"
+                />
               </div>
             </div>
           </div>
@@ -571,15 +603,21 @@ export function SimulatorView({
 
         {/* RIGHT PANEL: Live Device & Quick Controls */}
         <div className="space-y-6">
+          {/* Technical Reality Callout */}
+          <section className="bg-white rounded-2xl border border-[#E2E6EC] p-5">
+            <h2 className="text-sm font-semibold text-[#0F172A]">How this works on real Android phones</h2>
+            <p className="mt-1.5 text-sm text-[#475569] leading-relaxed">
+              Android locks down its built-in <span className="font-mono text-xs">FloatingToolbar</span> so third-party apps cannot reorder or inject colored icons directly beside the OS Call, Contact, and Message buttons. DirectBar solves this with a compact <strong>Inline Floating Bar</strong> (via Android Accessibility) that puts all 5 icons together in your exact order — plus one-tap <strong>WhatsApp</strong> and <strong>WhatsApp Business</strong> shortcuts in the overflow menu with zero popup.
+            </p>
+          </section>
+
           {/* Card 1: Simulated Installed Apps */}
           <section className="bg-white rounded-2xl border border-[#E2E6EC] p-6">
-            <div className="flex items-start justify-between gap-4 mb-5">
-              <div>
-                <h2 className="text-base font-semibold text-[#0F172A]">Simulated installed apps</h2>
-                <p className="mt-1 text-sm text-[#475569]">
-                  Uninstalled apps are automatically hidden from the action bar before it renders. Call and SMS stay available.
-                </p>
-              </div>
+            <div className="mb-4">
+              <h2 className="text-base font-semibold text-[#0F172A]">Simulated installed apps</h2>
+              <p className="mt-1 text-sm text-[#475569]">
+                Uninstalled apps are automatically hidden from the floating pill and overflow menu. Call, Contact, and Message stay available.
+              </p>
             </div>
 
             <div className="divide-y divide-[#F1F5F9]">
@@ -652,13 +690,13 @@ export function SimulatorView({
             </div>
           </section>
 
-          {/* Card 2: Quick Action Icon Order */}
+          {/* Card 2: Quick Action Icon Order & Visibility */}
           <section className="bg-white rounded-2xl border border-[#E2E6EC] p-6">
-            <div className="flex items-center justify-between gap-4 mb-4">
+            <div className="flex items-center justify-between gap-4 mb-3">
               <div>
-                <h2 className="text-base font-semibold text-[#0F172A]">Action icon order</h2>
+                <h2 className="text-base font-semibold text-[#0F172A]">Action icons &amp; order</h2>
                 <p className="mt-1 text-sm text-[#475569]">
-                  Adjust the sequence live. Your exported Android app uses this exact order as its default.
+                  Show, hide, or reorder Call, Contact, Message, WhatsApp, and WhatsApp Business.
                 </p>
               </div>
               <button
@@ -671,9 +709,46 @@ export function SimulatorView({
               </button>
             </div>
 
+            <div className="mb-3 flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({ ...settings, enabledActions: ['whatsapp'] });
+                  onNotify('Showing WhatsApp only');
+                }}
+                className="px-2.5 py-1 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+              >
+                WhatsApp only
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({ ...settings, enabledActions: ['whatsapp', 'whatsapp_business'] });
+                  onNotify('Showing WhatsApp & Business only');
+                }}
+                className="px-2.5 py-1 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+              >
+                WhatsApp + Business
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onUpdateSettings({
+                    ...settings,
+                    enabledActions: ['call', 'contact', 'sms', 'whatsapp', 'whatsapp_business'],
+                  });
+                  onNotify('Showing all 5 actions');
+                }}
+                className="px-2.5 py-1 rounded-lg border border-[#E2E6EC] bg-[#F8FAFC] hover:border-[#0F766E]/40 text-xs font-medium text-[#0F172A] cursor-pointer whitespace-nowrap"
+              >
+                Show all
+              </button>
+            </div>
+
             <ol className="divide-y divide-[#F1F5F9]">
               {settings.iconOrder.map((action, index) => {
                 const meta = ACTION_META[action];
+                const isEnabled = settings.enabledActions.includes(action);
                 const isVisible = visibleActions.includes(action);
                 return (
                   <li
@@ -681,6 +756,13 @@ export function SimulatorView({
                     className="py-2.5 flex items-center justify-between gap-3 first:pt-1 last:pb-0"
                   >
                     <div className="flex items-center gap-3 min-w-0">
+                      <input
+                        type="checkbox"
+                        checked={isEnabled}
+                        onChange={() => toggleAction(action)}
+                        aria-label={`Show ${meta.label}`}
+                        className="h-4 w-4 accent-[#0F766E] cursor-pointer shrink-0"
+                      />
                       <span className="text-xs font-mono text-[#64748B] w-4 tabular-nums">{index + 1}</span>
                       <span
                         className="w-8 h-8 rounded-lg flex items-center justify-center shrink-0"
@@ -695,9 +777,11 @@ export function SimulatorView({
                         <span className={`text-sm font-medium truncate ${isVisible ? 'text-[#0F172A]' : 'text-[#94A3B8]'}`}>
                           {meta.label}
                         </span>
-                        {!isVisible && (
-                          <span className="text-[11px] text-[#64748B] whitespace-nowrap">· Hidden (not installed)</span>
-                        )}
+                        {!isEnabled ? (
+                          <span className="text-[11px] text-[#64748B] whitespace-nowrap">· Off</span>
+                        ) : !isVisible ? (
+                          <span className="text-[11px] text-[#64748B] whitespace-nowrap">· Not installed</span>
+                        ) : null}
                       </div>
                     </div>
 
@@ -727,11 +811,11 @@ export function SimulatorView({
             </ol>
           </section>
 
-          {/* Card 3: Quick Test Numbers & Normalization Readout */}
+          {/* Card 3: Quick Test Numbers */}
           <section className="bg-white rounded-2xl border border-[#E2E6EC] p-6">
             <h2 className="text-base font-semibold text-[#0F172A]">Quick test scenarios</h2>
             <p className="mt-1 text-sm text-[#475569]">
-              Jump straight to DirectBar with common phone number formats.
+              Test how the inline pill handles local, zero-prefixed, international, and invalid text.
             </p>
 
             <div className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-2.5">
@@ -739,7 +823,7 @@ export function SimulatorView({
                 <button
                   key={sample.value}
                   type="button"
-                  onClick={() => handleSelectText(sample.value, true)}
+                  onClick={() => handleSelectText(sample.value)}
                   className="text-left rounded-xl border border-[#E2E6EC] hover:border-[#0F766E]/40 hover:bg-[#F8FAFC] px-3.5 py-2.5 transition-colors cursor-pointer"
                 >
                   <div className="text-xs font-medium text-[#0F172A]">{sample.label}</div>
@@ -747,21 +831,6 @@ export function SimulatorView({
                   <div className="mt-0.5 text-[11px] text-[#64748B]">{sample.hint}</div>
                 </button>
               ))}
-            </div>
-
-            <div className="mt-5 pt-4 border-t border-[#F1F5F9] grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-              <div>
-                <div className="text-[#64748B]">Current selection</div>
-                <div className="mt-0.5 font-mono text-[#0F172A] tabular-nums truncate">
-                  {selectedRaw || '—'}
-                </div>
-              </div>
-              <div>
-                <div className="text-[#64748B]">Normalized result</div>
-                <div className={`mt-0.5 font-mono tabular-nums truncate ${parsed.valid ? 'text-[#0F766E]' : 'text-amber-700'}`}>
-                  {parsed.valid ? parsed.e164 : parsed.error}
-                </div>
-              </div>
             </div>
           </section>
         </div>

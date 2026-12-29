@@ -1,4 +1,4 @@
-import { Phone, MessageSquare } from 'lucide-react';
+import { Phone, MessageSquare, UserPlus } from 'lucide-react';
 import { ActionType } from '../types/directbar';
 
 interface ActionGlyphProps {
@@ -47,6 +47,8 @@ export function ActionGlyph({ action, size = 20, className = '' }: ActionGlyphPr
   switch (action) {
     case 'call':
       return <Phone size={size} strokeWidth={2} className={className} aria-hidden="true" />;
+    case 'contact':
+      return <UserPlus size={size} strokeWidth={2} className={className} aria-hidden="true" />;
     case 'sms':
       return <MessageSquare size={size} strokeWidth={2} className={className} aria-hidden="true" />;
     case 'whatsapp':

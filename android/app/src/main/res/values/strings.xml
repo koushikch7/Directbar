@@ -1,5 +1,7 @@
 <resources>
     <string name="app_name">DirectBar</string>
-    <string name="process_text_label">DirectBar</string>
+    <string name="action_whatsapp">WhatsApp</string>
+    <string name="action_whatsapp_business">WhatsApp Business</string>
     <string name="default_starter_message">Hi, I am reaching out regarding your inquiry.</string>
+    <string name="accessibility_service_description">Shows a compact inline floating bar with your custom-ordered Call, Contact, Message, WhatsApp, and WhatsApp Business icons when you select a phone number.</string>
 </resources>

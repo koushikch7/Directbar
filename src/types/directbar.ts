@@ -1,11 +1,12 @@
-export type ActionType = 'call' | 'sms' | 'whatsapp' | 'whatsapp_business';
+export type ActionType = 'call' | 'contact' | 'sms' | 'whatsapp' | 'whatsapp_business';
 
 export type NavTab = 'simulator' | 'configure' | 'history' | 'project';
 
-export type SampleScreen = 'browser' | 'email' | 'notes' | 'custom';
+export type SampleScreen = 'dialer' | 'browser' | 'email' | 'notes' | 'custom';
 
 export interface AppSettings {
   iconOrder: ActionType[];
+  enabledActions: ActionType[];
   defaultCountryCode: string; // digits only, e.g. "91"
   stripTrunkZero: boolean;
   starterMessage: string;

@@ -2,13 +2,4 @@
     <style name="Theme.DirectBar" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#0F766E</item>
     </style>
-
-    <style name="Theme.DirectBar.Overlay" parent="Theme.Material3.DayNight.Dialog">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.35</item>
-        <item name="windowNoTitle">true</item>
-        <item name="android:windowNoTitle">true</item>
-    </style>
 </resources>

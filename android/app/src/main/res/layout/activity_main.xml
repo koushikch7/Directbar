@@ -27,6 +27,31 @@
             android:textSize="13sp" />
 
         <TextView
+            android:id="@+id/tvAccessibilityStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="#0F172A"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Android 13+ sideloaded APK tip: if grayed out, open App Info -> 3 dots -> Allow restricted settings first."
+            android:textColor="#64748B"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnEnableOverlay"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:text="Enable Inline Floating Bar" />
+
+        <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="24dp"

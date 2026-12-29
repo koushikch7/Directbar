@@ -15,6 +15,7 @@ function escapeXml(value: string): string {
 
 export function generateAndroidProjectFiles(settings: AppSettings): GeneratedFile[] {
   const defaultOrderKotlin = settings.iconOrder.map((a) => `"${a}"`).join(', ');
+  const defaultEnabledKotlin = settings.enabledActions.map((a) => `"${a}"`).join(', ');
   const defaultCcKotlin = escapeKotlinString(settings.defaultCountryCode || '91');
   const defaultMsgKotlin = escapeKotlinString(settings.starterMessage);
 
@@ -71,40 +72,36 @@ jobs:
       highlightsSettings: true,
       content: `# DirectBar — Native Android Project
 
-DirectBar adds a fast **Call, SMS, WhatsApp, and WhatsApp Business** floating action bar to Android's system-wide text selection menu (\`ACTION_PROCESS_TEXT\`). It checks whether WhatsApp (\`com.whatsapp\`) and WhatsApp Business (\`com.whatsapp.w4b\`) are installed before showing their icons, and lets you choose the exact icon order.
+DirectBar puts **Call, Contact, Message, WhatsApp, and WhatsApp Business** together in a **single inline floating icon pill** right above your selected phone number — in your exact custom order, automatically hiding WhatsApp or WhatsApp Business when not installed.
 
 ## Pre-Configured Defaults (Baked From Your Studio Session)
 - **Icon Order:** ${settings.iconOrder.join(' -> ')}
+- **Visible Actions:** ${settings.enabledActions.join(', ')}
 - **Default Country Code:** +${settings.defaultCountryCode}
 - **Strip Leading Trunk Zero:** ${settings.stripTrunkZero ? 'Enabled' : 'Disabled'}
 - **Starter Message:** ${settings.starterMessage ? `"${settings.starterMessage}"` : '(None)'}
 - **Include Message in SMS:** ${settings.includeMessageInSms ? 'Enabled' : 'Disabled'}
 
+## Why an Inline Accessibility Pill?
+Android restricts third-party apps from reordering or injecting colored icons directly into the OS's built-in \`FloatingToolbar\`. DirectBar solves this with two complementary modes:
+1. **Inline Floating Pill (Recommended, zero popup & zero ⋮ menu):** Powered by \`DirectBarAccessibilityService\` (\`TYPE_ACCESSIBILITY_OVERLAY\`, no extra overlay permission needed). The moment you highlight a phone number (e.g. in the Dialer, Messages, or other input fields), DirectBar displays a sleek dark pill with your ordered **Call, Contact, Message, WhatsApp, and WhatsApp Business** icons right above the number.
+2. **One-Tap Overflow Shortcuts (zero popup fallback):** Individual \`ACTION_PROCESS_TEXT\` entries labeled **WhatsApp** and **WhatsApp Business** (auto-enabled/disabled depending on which apps are installed). Tapping them opens the direct chat immediately without showing any popup sheet.
+
+## Enabling the Inline Floating Pill (One-Time Setup)
+1. Install \`app-debug.apk\` and open **DirectBar**.
+2. Tap **Enable Inline Floating Bar** to open Android Accessibility Settings.
+3. On **Android 13/14/15** with a sideloaded APK, if the DirectBar switch is grayed out ("Restricted setting"):
+   - Go to **Settings -> Apps -> DirectBar -> ⋮ (top right) -> Allow restricted settings**.
+   - Return to **Accessibility -> Downloaded apps -> DirectBar** and toggle it **On**.
+
 ## Compatibility
 - **Minimum SDK:** Android 6.0 Marshmallow (API 23)
 - **Target SDK:** Android 15 (API 35)
-- **Works across:** Pixel, Samsung One UI, Xiaomi HyperOS, OnePlus/OxygenOS, Motorola, and Android tablets.
-- **Android 11+ Package Visibility:** Declares explicit \`<queries>\` entries in \`AndroidManifest.xml\` for \`com.whatsapp\` and \`com.whatsapp.w4b\`.
+- **Android 11+ Package Visibility:** Declares explicit \`<queries>\` entries for \`com.whatsapp\`, \`com.whatsapp.w4b\`, \`ACTION_DIAL\`, \`ACTION_INSERT\`, and \`ACTION_SENDTO\`.
 
-## Option A: Get an Installable APK Without Installing Android Studio (Recommended)
-This project includes a ready-to-run GitHub Actions workflow (\`.github/workflows/build-apk.yml\`).
-1. Extract this ZIP archive.
-2. Create a new free repository on **GitHub** (public or private) and upload all extracted files (make sure the \`.github\` folder is included).
-3. Open the **Actions** tab in your GitHub repository — the **Build DirectBar Android APK** workflow runs automatically (~2 minutes).
-4. Once it finishes with a green checkmark, click the workflow run and download **DirectBar-debug-apk** under **Artifacts**.
-5. Unzip it on your Android phone, tap \`app-debug.apk\`, allow "Install unknown apps" when prompted, and install.
-
-## Option B: Build APK Locally in Android Studio
-1. Extract this ZIP folder anywhere on your computer.
-2. Open **Android Studio** (Ladybug or newer) and select **Open**, then pick the extracted \`DirectBar-Android\` folder.
-3. Wait for Gradle Sync to finish.
-4. Connect your Android phone with **USB Debugging** enabled and press **Run**, or generate an APK via **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-
-## How to Use on Your Phone
-1. Highlight any phone number in Chrome, Gmail, Messages, PDF reader, or Notes.
-2. Tap **DirectBar** in the floating text selection bar (on some devices, tap the three dots **⋮** overflow menu first).
-3. DirectBar checks which WhatsApp apps are installed right now, hides any uninstalled one, and opens your custom-ordered icon bar instantly.
-4. Open the **DirectBar** app icon anytime to reorder icons, change the default country code, edit your starter message, or view local recent history.
+## Building the APK
+- **GitHub Actions (Cloud, no Android Studio needed):** Push to GitHub and download **DirectBar-debug-apk** from the **Actions** tab.
+- **Android Studio (Local):** Open the project, wait for Gradle Sync, and select **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
 `,
     },
     {
@@ -171,8 +168,8 @@ android {
         applicationId = "com.directbar.app"
         minSdk = 23
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 3
+        versionName = "1.2.0"
 
         vectorDrawables {
             useSupportLibrary = true
@@ -226,6 +223,10 @@ dependencies {
             <data android:scheme="tel" />
         </intent>
         <intent>
+            <action android:name="android.intent.action.INSERT" />
+            <data android:mimeType="vnd.android.cursor.dir/contact" />
+        </intent>
+        <intent>
             <action android:name="android.intent.action.SENDTO" />
             <data android:scheme="smsto" />
         </intent>
@@ -243,7 +244,7 @@ dependencies {
         android:supportsRtl="true"
         android:theme="@style/Theme.DirectBar">
 
-        <!-- Main settings & history activity -->
+        <!-- Main settings, icon ordering & Accessibility setup activity -->
         <activity
             android:name=".MainActivity"
             android:exported="true"
@@ -254,21 +255,51 @@ dependencies {
             </intent-filter>
         </activity>
 
-        <!-- Floats cleanly over any app when user selects a phone number -->
+        <!-- One-tap direct WhatsApp overflow entry (auto-hidden when WhatsApp is not installed) -->
         <activity
-            android:name=".ProcessTextActivity"
+            android:name=".DirectWhatsAppActivity"
             android:excludeFromRecents="true"
             android:exported="true"
-            android:label="@string/process_text_label"
+            android:label="@string/action_whatsapp"
             android:noHistory="true"
             android:taskAffinity=""
-            android:theme="@style/Theme.DirectBar.Overlay">
+            android:theme="@android:style/Theme.NoDisplay">
             <intent-filter>
                 <action android:name="android.intent.action.PROCESS_TEXT" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- One-tap direct WhatsApp Business overflow entry (auto-hidden when not installed) -->
+        <activity
+            android:name=".DirectBusinessActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:label="@string/action_whatsapp_business"
+            android:noHistory="true"
+            android:taskAffinity=""
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.PROCESS_TEXT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
+        </activity>
+
+        <!-- Inline floating icon bar right above selected phone numbers (no popup sheet, no ⋮ menu) -->
+        <service
+            android:name=".DirectBarAccessibilityService"
+            android:exported="false"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_service_config" />
+        </service>
 
     </application>
 </manifest>
@@ -282,11 +313,12 @@ dependencies {
 
 import android.content.Context
 
-enum class ActionType(val id: String, val label: String, val packageName: String?) {
-    CALL("call", "Call", null),
-    SMS("sms", "SMS", null),
-    WHATSAPP("whatsapp", "WhatsApp", "com.whatsapp"),
-    WHATSAPP_BUSINESS("whatsapp_business", "Business", "com.whatsapp.w4b");
+enum class ActionType(val id: String, val label: String, val colorHex: Int, val packageName: String?) {
+    CALL("call", "Call", 0xFF16A34A.toInt(), null),
+    CONTACT("contact", "Contact", 0xFF0284C7.toInt(), null),
+    SMS("sms", "Message", 0xFF2563EB.toInt(), null),
+    WHATSAPP("whatsapp", "WhatsApp", 0xFF16A34A.toInt(), "com.whatsapp"),
+    WHATSAPP_BUSINESS("whatsapp_business", "Business", 0xFF0D9488.toInt(), "com.whatsapp.w4b");
 
     companion object {
         fun fromId(id: String): ActionType? = entries.firstOrNull { it.id == id }
@@ -305,6 +337,17 @@ class AppPreferences(context: Context) {
         }
         set(value) {
             prefs.edit().putString(KEY_ICON_ORDER, value.distinct().joinToString(",") { it.id }).apply()
+        }
+
+    var enabledActions: Set<ActionType>
+        get() {
+            val saved = prefs.getString(KEY_ENABLED_ACTIONS, DEFAULT_ENABLED_CSV) ?: DEFAULT_ENABLED_CSV
+            val parsed = saved.split(",").mapNotNull { ActionType.fromId(it.trim()) }.toSet()
+            return parsed.ifEmpty { ActionType.entries.toSet() }
+        }
+        set(value) {
+            val safe = value.ifEmpty { setOf(ActionType.WHATSAPP) }
+            prefs.edit().putString(KEY_ENABLED_ACTIONS, safe.joinToString(",") { it.id }).apply()
         }
 
     var defaultCountryCode: String
@@ -329,6 +372,7 @@ class AppPreferences(context: Context) {
     companion object {
         private const val PREFS_NAME = "directbar_prefs"
         private const val KEY_ICON_ORDER = "icon_order"
+        private const val KEY_ENABLED_ACTIONS = "enabled_actions"
         private const val KEY_COUNTRY_CODE = "default_country_code"
         private const val KEY_STRIP_ZERO = "strip_trunk_zero"
         private const val KEY_STARTER_MESSAGE = "starter_message"
@@ -337,6 +381,8 @@ class AppPreferences(context: Context) {
         // Pre-configured from your DirectBar Studio session
         private val DEFAULT_ORDER_LIST = listOf(${defaultOrderKotlin})
         private val DEFAULT_ORDER_CSV = DEFAULT_ORDER_LIST.joinToString(",")
+        private val DEFAULT_ENABLED_LIST = listOf(${defaultEnabledKotlin})
+        private val DEFAULT_ENABLED_CSV = DEFAULT_ENABLED_LIST.joinToString(",")
         const val DEFAULT_COUNTRY_CODE = "${defaultCcKotlin}"
         const val DEFAULT_STRIP_ZERO = ${settings.stripTrunkZero}
         const val DEFAULT_STARTER_MESSAGE = "${defaultMsgKotlin}"
@@ -350,6 +396,7 @@ class AppPreferences(context: Context) {
       language: 'kotlin',
       content: `package com.directbar.app
 
+import android.content.ComponentName
 import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
@@ -358,11 +405,6 @@ object PackageChecker {
     const val WHATSAPP_PACKAGE = "com.whatsapp"
     const val WHATSAPP_BUSINESS_PACKAGE = "com.whatsapp.w4b"
 
-    /**
-     * Checks whether a given Android package is installed and enabled.
-     * Works safely from Android 6.0 (API 23) through Android 15 (API 35)
-     * when paired with <queries> in AndroidManifest.xml.
-     */
     fun isAppInstalled(context: Context, packageName: String): Boolean {
         return try {
             val pm = context.packageManager
@@ -379,19 +421,58 @@ object PackageChecker {
     }
 
     /**
-     * Filters the user's custom icon order so uninstalled WhatsApp apps are hidden
-     * while Call and SMS always remain visible.
+     * Returns only actions that are both enabled by the user AND installed on the device,
+     * preserving the user's custom order.
      */
-    fun getVisibleActions(context: Context, order: List<ActionType>): List<ActionType> {
+    fun getVisibleActions(context: Context, prefs: AppPreferences): List<ActionType> {
+        val enabled = prefs.enabledActions
         val hasWhatsApp = isAppInstalled(context, WHATSAPP_PACKAGE)
         val hasBusiness = isAppInstalled(context, WHATSAPP_BUSINESS_PACKAGE)
 
-        return order.filter { action ->
+        return prefs.iconOrder.filter { action ->
+            if (action !in enabled) return@filter false
             when (action) {
                 ActionType.WHATSAPP -> hasWhatsApp
                 ActionType.WHATSAPP_BUSINESS -> hasBusiness
-                ActionType.CALL, ActionType.SMS -> true
+                ActionType.CALL, ActionType.CONTACT, ActionType.SMS -> true
             }
+        }
+    }
+
+    /**
+     * Shows or hides the direct one-tap ACTION_PROCESS_TEXT entries in Android's text menu
+     * so uninstalled or user-hidden WhatsApp apps never appear in the overflow menu either.
+     */
+    fun syncDirectProcessTextEntries(context: Context, prefs: AppPreferences) {
+        val pm = context.packageManager
+        val enabled = prefs.enabledActions
+        val waVisible = ActionType.WHATSAPP in enabled && isAppInstalled(context, WHATSAPP_PACKAGE)
+        val wabVisible = ActionType.WHATSAPP_BUSINESS in enabled && isAppInstalled(context, WHATSAPP_BUSINESS_PACKAGE)
+
+        val waState = if (waVisible) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+        val wabState = if (wabVisible) {
+            PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+        } else {
+            PackageManager.COMPONENT_ENABLED_STATE_DISABLED
+        }
+
+        try {
+            pm.setComponentEnabledSetting(
+                ComponentName(context, DirectWhatsAppActivity::class.java),
+                waState,
+                PackageManager.DONT_KILL_APP
+            )
+            pm.setComponentEnabledSetting(
+                ComponentName(context, DirectBusinessActivity::class.java),
+                wabState,
+                PackageManager.DONT_KILL_APP
+            )
+        } catch (_: Exception) {
+            // Safe ignore on restricted profiles
         }
     }
 }
@@ -474,6 +555,7 @@ import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.ContactsContract
 import android.widget.Toast
 import java.net.URLEncoder
 
@@ -495,6 +577,11 @@ object ActionExecutor {
 
         val intent = when (action) {
             ActionType.CALL -> Intent(Intent.ACTION_DIAL, Uri.parse("tel:\${parsed.e164}"))
+
+            ActionType.CONTACT -> Intent(Intent.ACTION_INSERT).apply {
+                type = ContactsContract.Contacts.CONTENT_TYPE
+                putExtra(ContactsContract.Intents.Insert.PHONE, parsed.e164)
+            }
 
             ActionType.SMS -> {
                 val smsUri = Uri.parse("smsto:\${parsed.e164}")
@@ -535,7 +622,11 @@ object ActionExecutor {
                     rawText = parsed.rawText,
                     e164 = parsed.e164,
                     actionId = action.id,
-                    messageSent = if (action == ActionType.CALL || (action == ActionType.SMS && !prefs.includeMessageInSms)) "" else resolvedMsg,
+                    messageSent = if (
+                        action == ActionType.CALL ||
+                        action == ActionType.CONTACT ||
+                        (action == ActionType.SMS && !prefs.includeMessageInSms)
+                    ) "" else resolvedMsg,
                     timestampMs = System.currentTimeMillis()
                 )
             )
@@ -621,79 +712,264 @@ class HistoryStore(context: Context) {
 `,
     },
     {
-      path: 'app/src/main/java/com/directbar/app/ProcessTextActivity.kt',
+      path: 'app/src/main/java/com/directbar/app/DirectWhatsAppActivity.kt',
       language: 'kotlin',
       content: `package com.directbar.app
 
+import android.app.Activity
 import android.content.Intent
 import android.os.Bundle
-import android.view.Gravity
-import android.view.LayoutInflater
-import android.view.ViewGroup
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
 
 /**
- * Launched when the user highlights a phone number anywhere on Android
- * and selects "DirectBar" from the floating text selection toolbar.
+ * Zero-popup direct ACTION_PROCESS_TEXT shortcut for standard WhatsApp.
+ * Automatically hidden by PackageChecker.syncDirectProcessTextEntries() if uninstalled.
  */
-class ProcessTextActivity : AppCompatActivity() {
-
+class DirectWhatsAppActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        val selectedText = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty()
+        val raw = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty()
         val prefs = AppPreferences(this)
-        val parsed = PhoneNumberParser.parse(
-            rawInput = selectedText,
-            defaultCountryCode = prefs.defaultCountryCode,
-            stripTrunkZero = prefs.stripTrunkZero
-        )
-
+        val parsed = PhoneNumberParser.parse(raw, prefs.defaultCountryCode, prefs.stripTrunkZero)
         if (!parsed.valid) {
             Toast.makeText(this, parsed.error ?: "Invalid phone number", Toast.LENGTH_SHORT).show()
-            finish()
-            return
+        } else {
+            ActionExecutor.launch(this, ActionType.WHATSAPP, parsed, prefs, HistoryStore(this))
         }
+        finish()
+    }
+}
+`,
+    },
+    {
+      path: 'app/src/main/java/com/directbar/app/DirectBusinessActivity.kt',
+      language: 'kotlin',
+      content: `package com.directbar.app
 
-        setContentView(R.layout.dialog_action_bar)
-        window?.setLayout(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        window?.setGravity(Gravity.BOTTOM)
-        setFinishOnTouchOutside(true)
+import android.app.Activity
+import android.content.Intent
+import android.os.Bundle
+import android.widget.Toast
 
-        findViewById<TextView>(R.id.tvPhoneNumber).text = parsed.e164
-        findViewById<TextView>(R.id.btnDismiss).setOnClickListener { finish() }
+/**
+ * Zero-popup direct ACTION_PROCESS_TEXT shortcut for WhatsApp Business.
+ * Automatically hidden by PackageChecker.syncDirectProcessTextEntries() if uninstalled.
+ */
+class DirectBusinessActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        val raw = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString().orEmpty()
+        val prefs = AppPreferences(this)
+        val parsed = PhoneNumberParser.parse(raw, prefs.defaultCountryCode, prefs.stripTrunkZero)
+        if (!parsed.valid) {
+            Toast.makeText(this, parsed.error ?: "Invalid phone number", Toast.LENGTH_SHORT).show()
+        } else {
+            ActionExecutor.launch(this, ActionType.WHATSAPP_BUSINESS, parsed, prefs, HistoryStore(this))
+        }
+        finish()
+    }
+}
+`,
+    },
+    {
+      path: 'app/src/main/java/com/directbar/app/DirectBarAccessibilityService.kt',
+      language: 'kotlin',
+      content: `package com.directbar.app
 
-        val container = findViewById<LinearLayout>(R.id.actionRow)
-        val historyStore = HistoryStore(this)
-        val visibleActions = PackageChecker.getVisibleActions(this, prefs.iconOrder)
+import android.accessibilityservice.AccessibilityService
+import android.content.res.ColorStateList
+import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.Rect
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.View
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityEvent
+import android.widget.ImageButton
+import android.widget.LinearLayout
+import androidx.core.view.ViewCompat
 
-        val inflater = LayoutInflater.from(this)
-        visibleActions.forEach { action ->
-            val tile = inflater.inflate(R.layout.item_action_tile, container, false)
-            val icon = tile.findViewById<ImageView>(R.id.actionIcon)
-            val label = tile.findViewById<TextView>(R.id.actionLabel)
+/**
+ * Displays a compact dark inline floating pill containing all visible actions
+ * (Call, Contact, Message, WhatsApp, WhatsApp Business) in the user's exact order
+ * right above any selected phone number — with no overflow menu or bottom-sheet popup.
+ */
+class DirectBarAccessibilityService : AccessibilityService() {
 
-            label.text = action.label
-            icon.setImageResource(
-                when (action) {
-                    ActionType.CALL -> R.drawable.ic_action_call
-                    ActionType.SMS -> R.drawable.ic_action_sms
-                    ActionType.WHATSAPP -> R.drawable.ic_action_whatsapp
-                    ActionType.WHATSAPP_BUSINESS -> R.drawable.ic_action_whatsapp_business
-                }
-            )
+    private var windowManager: WindowManager? = null
+    private var overlayView: View? = null
+    private var lastShownNumber: String? = null
 
-            tile.setOnClickListener {
-                ActionExecutor.launch(this, action, parsed, prefs, historyStore)
-                finish()
+    override fun onServiceConnected() {
+        super.onServiceConnected()
+        windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
+    }
+
+    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        event ?: return
+
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString().orEmpty()
+                if (pkg == packageName) return
+                hideOverlay()
             }
 
-            container.addView(tile)
+            AccessibilityEvent.TYPE_VIEW_TEXT_SELECTION_CHANGED -> {
+                val pkg = event.packageName?.toString().orEmpty()
+                if (pkg == packageName) {
+                    hideOverlay()
+                    return
+                }
+
+                val fullText = event.text.joinToString(" ").ifEmpty {
+                    event.source?.text?.toString().orEmpty()
+                }
+                val from = event.fromIndex
+                val to = event.toIndex
+
+                if (from < 0 || to <= from || to > fullText.length) {
+                    hideOverlay()
+                    return
+                }
+
+                val selected = fullText.substring(from, to).trim()
+                val prefs = AppPreferences(this)
+                val parsed = PhoneNumberParser.parse(
+                    rawInput = selected,
+                    defaultCountryCode = prefs.defaultCountryCode,
+                    stripTrunkZero = prefs.stripTrunkZero
+                )
+
+                if (!parsed.valid) {
+                    hideOverlay()
+                    return
+                }
+
+                val anchor = Rect()
+                event.source?.getBoundsInScreen(anchor)
+                showOverlay(parsed, anchor, prefs)
+            }
         }
+    }
+
+    private fun showOverlay(parsed: ParsedNumber, anchor: Rect, prefs: AppPreferences) {
+        if (overlayView != null && lastShownNumber == parsed.e164) return
+        hideOverlay()
+
+        val wm = windowManager ?: return
+        val visibleActions = PackageChecker.getVisibleActions(this, prefs)
+        if (visibleActions.isEmpty()) return
+
+        val density = resources.displayMetrics.density
+        val pill = LayoutInflater.from(this).inflate(R.layout.overlay_inline_bar, null)
+        val row = pill.findViewById<LinearLayout>(R.id.pillIconRow)
+        val historyStore = HistoryStore(this)
+
+        val sizePx = (40 * density).toInt()
+        val gapPx = (8 * density).toInt()
+        val padPx = (9 * density).toInt()
+
+        visibleActions.forEachIndexed { idx, action ->
+            val btn = ImageButton(this).apply {
+                layoutParams = LinearLayout.LayoutParams(sizePx, sizePx).apply {
+                    if (idx > 0) marginStart = gapPx
+                }
+                setBackgroundResource(R.drawable.bg_icon_circle)
+                ViewCompat.setBackgroundTintList(this, ColorStateList.valueOf(action.colorHex))
+                setImageResource(
+                    when (action) {
+                        ActionType.CALL -> R.drawable.ic_action_call
+                        ActionType.CONTACT -> R.drawable.ic_action_contact
+                        ActionType.SMS -> R.drawable.ic_action_sms
+                        ActionType.WHATSAPP -> R.drawable.ic_action_whatsapp
+                        ActionType.WHATSAPP_BUSINESS -> R.drawable.ic_action_whatsapp_business
+                    }
+                )
+                setColorFilter(Color.WHITE)
+                setPadding(padPx, padPx, padPx, padPx)
+                scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+                contentDescription = action.label
+                setOnClickListener {
+                    hideOverlay()
+                    ActionExecutor.launch(
+                        context = this@DirectBarAccessibilityService,
+                        action = action,
+                        parsed = parsed,
+                        prefs = prefs,
+                        historyStore = historyStore
+                    )
+                }
+            }
+            row.addView(btn)
+        }
+
+        pill.findViewById<ImageButton>(R.id.btnDismissPill).setOnClickListener {
+            hideOverlay()
+        }
+
+        // Measure to position cleanly above the selected phone number
+        val spec = View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED)
+        pill.measure(spec, spec)
+        val pillWidth = pill.measuredWidth
+        val pillHeight = pill.measuredHeight
+
+        val screenWidth = resources.displayMetrics.widthPixels
+        val marginPx = (16 * density).toInt()
+        val offsetAbovePx = (64 * density).toInt()
+        val minTopPx = (48 * density).toInt()
+
+        val posX = ((screenWidth - pillWidth) / 2).coerceAtLeast(marginPx)
+        val posY = if (!anchor.isEmpty) {
+            (anchor.top - pillHeight - offsetAbovePx).coerceAtLeast(minTopPx)
+        } else {
+            (resources.displayMetrics.heightPixels * 0.28f).toInt()
+        }
+
+        val params = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.WRAP_CONTENT,
+            WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+            WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START
+            x = posX
+            y = posY
+        }
+
+        try {
+            wm.addView(pill, params)
+            overlayView = pill
+            lastShownNumber = parsed.e164
+        } catch (_: Exception) {
+            overlayView = null
+            lastShownNumber = null
+        }
+    }
+
+    private fun hideOverlay() {
+        val view = overlayView ?: return
+        try {
+            windowManager?.removeView(view)
+        } catch (_: Exception) {
+            // View already detached
+        } finally {
+            overlayView = null
+            lastShownNumber = null
+        }
+    }
+
+    override fun onInterrupt() {
+        hideOverlay()
+    }
+
+    override fun onDestroy() {
+        hideOverlay()
+        super.onDestroy()
     }
 }
 `,
@@ -703,7 +979,10 @@ class ProcessTextActivity : AppCompatActivity() {
       language: 'kotlin',
       content: `package com.directbar.app
 
+import android.content.Intent
 import android.os.Bundle
+import android.provider.Settings
+import android.text.TextUtils
 import android.widget.Button
 import android.widget.CheckBox
 import android.widget.EditText
@@ -718,7 +997,9 @@ class MainActivity : AppCompatActivity() {
     private lateinit var prefs: AppPreferences
     private lateinit var historyStore: HistoryStore
     private lateinit var workingOrder: MutableList<ActionType>
+    private lateinit var workingEnabled: MutableSet<ActionType>
     private lateinit var tvInstallStatus: TextView
+    private lateinit var tvAccessibilityStatus: TextView
     private lateinit var tvHistorySummary: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -728,12 +1009,14 @@ class MainActivity : AppCompatActivity() {
         prefs = AppPreferences(this)
         historyStore = HistoryStore(this)
         workingOrder = prefs.iconOrder.toMutableList()
+        workingEnabled = prefs.enabledActions.toMutableSet()
 
         val etCountryCode = findViewById<EditText>(R.id.etCountryCode)
         val cbStripZero = findViewById<CheckBox>(R.id.cbStripZero)
         val etStarterMsg = findViewById<EditText>(R.id.etStarterMessage)
         val cbIncludeSms = findViewById<CheckBox>(R.id.cbIncludeSms)
         tvInstallStatus = findViewById(R.id.tvInstallStatus)
+        tvAccessibilityStatus = findViewById(R.id.tvAccessibilityStatus)
         tvHistorySummary = findViewById(R.id.tvHistorySummary)
 
         etCountryCode.setText(prefs.defaultCountryCode)
@@ -744,13 +1027,23 @@ class MainActivity : AppCompatActivity() {
         renderOrderList()
         refreshStatusAndHistory()
 
+        findViewById<Button>(R.id.btnEnableOverlay).setOnClickListener {
+            try {
+                startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            } catch (_: Exception) {
+                Toast.makeText(this, "Open Settings -> Accessibility -> DirectBar", Toast.LENGTH_LONG).show()
+            }
+        }
+
         findViewById<Button>(R.id.btnSave).setOnClickListener {
             prefs.iconOrder = workingOrder
+            prefs.enabledActions = workingEnabled
             prefs.defaultCountryCode = etCountryCode.text.toString()
             etCountryCode.setText(prefs.defaultCountryCode)
             prefs.stripTrunkZero = cbStripZero.isChecked
             prefs.starterMessage = etStarterMsg.text.toString()
             prefs.includeMessageInSms = cbIncludeSms.isChecked
+            PackageChecker.syncDirectProcessTextEntries(this, prefs)
             Toast.makeText(this, "DirectBar settings saved.", Toast.LENGTH_SHORT).show()
         }
 
@@ -764,14 +1057,40 @@ class MainActivity : AppCompatActivity() {
     override fun onResume() {
         super.onResume()
         if (::prefs.isInitialized && ::historyStore.isInitialized) {
+            PackageChecker.syncDirectProcessTextEntries(this, prefs)
             refreshStatusAndHistory()
         }
+    }
+
+    private fun isAccessibilityEnabled(): Boolean {
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ) ?: return false
+        val splitter = TextUtils.SimpleStringSplitter(':')
+        splitter.setString(enabledServices)
+        val expected = "\$packageName/\${DirectBarAccessibilityService::class.java.name}"
+        val shortExpected = "\$packageName/.DirectBarAccessibilityService"
+        while (splitter.hasNext()) {
+            val service = splitter.next()
+            if (service.equals(expected, ignoreCase = true) || service.equals(shortExpected, ignoreCase = true)) {
+                return true
+            }
+        }
+        return false
     }
 
     private fun refreshStatusAndHistory() {
         val waInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_PACKAGE)
         val waBizInstalled = PackageChecker.isAppInstalled(this, PackageChecker.WHATSAPP_BUSINESS_PACKAGE)
         tvInstallStatus.text = "WhatsApp: \${if (waInstalled) "Installed" else "Not installed"}  ·  Business: \${if (waBizInstalled) "Installed" else "Not installed"}"
+
+        val overlayActive = isAccessibilityEnabled()
+        tvAccessibilityStatus.text = if (overlayActive) {
+            "Inline Floating Bar: Enabled"
+        } else {
+            "Inline Floating Bar: Off (enable to show your custom icons directly above selected numbers)"
+        }
 
         val items = historyStore.loadAll()
         tvHistorySummary.text = if (items.isEmpty()) {
@@ -789,6 +1108,20 @@ class MainActivity : AppCompatActivity() {
 
         workingOrder.forEachIndexed { index, action ->
             val row = layoutInflater.inflate(R.layout.item_action_order, list, false)
+            val cbEnabled = row.findViewById<CheckBox>(R.id.cbActionEnabled)
+            cbEnabled.isChecked = action in workingEnabled
+            cbEnabled.setOnClickListener {
+                if (cbEnabled.isChecked) {
+                    workingEnabled.add(action)
+                } else {
+                    if (workingEnabled.size <= 1) {
+                        cbEnabled.isChecked = true
+                        Toast.makeText(this, "Keep at least 1 action enabled.", Toast.LENGTH_SHORT).show()
+                    } else {
+                        workingEnabled.remove(action)
+                    }
+                }
+            }
             row.findViewById<TextView>(R.id.tvActionName).text = "\${index + 1}. \${action.label}"
             row.findViewById<Button>(R.id.btnUp).apply {
                 isEnabled = index > 0
@@ -840,6 +1173,31 @@ class MainActivity : AppCompatActivity() {
             android:layout_marginTop="6dp"
             android:textColor="#475569"
             android:textSize="13sp" />
+
+        <TextView
+            android:id="@+id/tvAccessibilityStatus"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:textColor="#0F172A"
+            android:textSize="14sp"
+            android:textStyle="bold" />
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="Android 13+ sideloaded APK tip: if grayed out, open App Info -> 3 dots -> Allow restricted settings first."
+            android:textColor="#64748B"
+            android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/btnEnableOverlay"
+            style="?attr/materialButtonOutlinedStyle"
+            android:layout_width="match_parent"
+            android:layout_height="46dp"
+            android:layout_marginTop="10dp"
+            android:text="Enable Inline Floating Bar" />
 
         <TextView
             android:layout_width="wrap_content"
@@ -942,84 +1300,43 @@ class MainActivity : AppCompatActivity() {
 `,
     },
     {
-      path: 'app/src/main/res/layout/dialog_action_bar.xml',
+      path: 'app/src/main/res/layout/overlay_inline_bar.xml',
       language: 'xml',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="match_parent"
+    android:layout_width="wrap_content"
     android:layout_height="wrap_content"
-    android:background="@drawable/bg_bottom_sheet"
-    android:elevation="12dp"
-    android:orientation="vertical"
-    android:padding="20dp">
+    android:background="@drawable/bg_floating_pill"
+    android:elevation="10dp"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
+    android:paddingStart="10dp"
+    android:paddingTop="8dp"
+    android:paddingEnd="8dp"
+    android:paddingBottom="8dp">
 
     <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal">
-
-        <TextView
-            android:id="@+id/tvPhoneNumber"
-            android:layout_width="0dp"
-            android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:fontFamily="monospace"
-            android:textColor="#0F172A"
-            android:textSize="17sp"
-            android:textStyle="bold" />
-
-        <TextView
-            android:id="@+id/btnDismiss"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:padding="8dp"
-            android:text="Close"
-            android:textColor="#64748B"
-            android:textSize="13sp" />
-    </LinearLayout>
-
-    <LinearLayout
-        android:id="@+id/actionRow"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="16dp"
-        android:gravity="center"
-        android:orientation="horizontal" />
-
-</LinearLayout>
-`,
-    },
-    {
-      path: 'app/src/main/res/layout/item_action_tile.xml',
-      language: 'xml',
-      content: `<?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    android:layout_width="0dp"
-    android:layout_height="wrap_content"
-    android:layout_weight="1"
-    android:background="?attr/selectableItemBackgroundBorderless"
-    android:clickable="true"
-    android:focusable="true"
-    android:gravity="center"
-    android:minHeight="68dp"
-    android:orientation="vertical"
-    android:padding="8dp">
-
-    <ImageView
-        android:id="@+id/actionIcon"
-        android:layout_width="36dp"
-        android:layout_height="36dp"
-        android:contentDescription="Action icon" />
-
-    <TextView
-        android:id="@+id/actionLabel"
+        android:id="@+id/pillIconRow"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:maxLines="1"
-        android:textColor="#0F172A"
-        android:textSize="12sp" />
+        android:gravity="center_vertical"
+        android:orientation="horizontal" />
+
+    <View
+        android:layout_width="1dp"
+        android:layout_height="24dp"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="4dp"
+        android:background="#33FFFFFF" />
+
+    <ImageButton
+        android:id="@+id/btnDismissPill"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="Dismiss"
+        android:padding="7dp"
+        android:src="@drawable/ic_close" />
 
 </LinearLayout>
 `,
@@ -1037,6 +1354,13 @@ class MainActivity : AppCompatActivity() {
     android:orientation="horizontal"
     android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
+
+    <CheckBox
+        android:id="@+id/cbActionEnabled"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:paddingEnd="6dp" />
 
     <TextView
         android:id="@+id/tvActionName"
@@ -1073,13 +1397,28 @@ class MainActivity : AppCompatActivity() {
 `,
     },
     {
+      path: 'app/src/main/res/xml/accessibility_service_config.xml',
+      language: 'xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeViewTextSelectionChanged|typeWindowStateChanged"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagRetrieveInteractiveWindows"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/accessibility_service_description"
+    android:notificationTimeout="100" />
+`,
+    },
+    {
       path: 'app/src/main/res/values/strings.xml',
       language: 'xml',
       highlightsSettings: true,
       content: `<resources>
     <string name="app_name">DirectBar</string>
-    <string name="process_text_label">DirectBar</string>
+    <string name="action_whatsapp">WhatsApp</string>
+    <string name="action_whatsapp_business">WhatsApp Business</string>
     <string name="default_starter_message">${escapeXml(settings.starterMessage)}</string>
+    <string name="accessibility_service_description">Shows a compact inline floating bar with your custom-ordered Call, Contact, Message, WhatsApp, and WhatsApp Business icons when you select a phone number.</string>
 </resources>
 `,
     },
@@ -1090,29 +1429,45 @@ class MainActivity : AppCompatActivity() {
     <style name="Theme.DirectBar" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="colorPrimary">#0F766E</item>
     </style>
-
-    <style name="Theme.DirectBar.Overlay" parent="Theme.Material3.DayNight.Dialog">
-        <item name="android:windowIsTranslucent">true</item>
-        <item name="android:windowBackground">@android:color/transparent</item>
-        <item name="android:backgroundDimEnabled">true</item>
-        <item name="android:backgroundDimAmount">0.35</item>
-        <item name="windowNoTitle">true</item>
-        <item name="android:windowNoTitle">true</item>
-    </style>
 </resources>
 `,
     },
     {
-      path: 'app/src/main/res/drawable/bg_bottom_sheet.xml',
+      path: 'app/src/main/res/drawable/bg_floating_pill.xml',
       language: 'xml',
       content: `<?xml version="1.0" encoding="utf-8"?>
 <shape xmlns:android="http://schemas.android.com/apk/res/android"
     android:shape="rectangle">
-    <solid android:color="#FFFFFF" />
-    <corners
-        android:topLeftRadius="24dp"
-        android:topRightRadius="24dp" />
+    <solid android:color="#F01E232B" />
+    <stroke
+        android:width="1dp"
+        android:color="#26FFFFFF" />
+    <corners android:radius="999dp" />
 </shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/bg_icon_circle.xml',
+      language: 'xml',
+      content: `<?xml version="1.0" encoding="utf-8"?>
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="oval">
+    <solid android:color="#0F766E" />
+</shape>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_close.xml',
+      language: 'xml',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#CBD5E1"
+        android:pathData="M19,6.41L17.59,5 12,10.59 6.41,5 5,6.41 10.59,12 5,17.59 6.41,19 12,13.41 17.59,19 19,17.59 13.41,12z" />
+</vector>
 `,
     },
     {
@@ -1141,8 +1496,22 @@ class MainActivity : AppCompatActivity() {
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#2563EB"
+        android:fillColor="#FFFFFF"
         android:pathData="M6.62,10.79a15.05,15.05 0 0,0 6.59,6.59l2.2,-2.2c0.27,-0.27 0.67,-0.36 1.02,-0.24 1.12,0.37 2.33,0.57 3.57,0.57 0.55,0 1,0.45 1,1V20c0,0.55 -0.45,1 -1,1C10.61,21 3,13.39 3,4c0,-0.55 0.45,-1 1,-1h3.5c0.55,0 1,0.45 1,1 0,1.25 0.2,2.45 0.57,3.57 0.11,0.35 0.03,0.74 -0.25,1.02l-2.2,2.2z" />
+</vector>
+`,
+    },
+    {
+      path: 'app/src/main/res/drawable/ic_action_contact.xml',
+      language: 'xml',
+      content: `<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M15,12c2.21,0 4,-1.79 4,-4s-1.79,-4 -4,-4 -4,1.79 -4,4 1.79,4 4,4zM6,10V7H4v3H1v2h3v3h2v-3h3v-2H6zM15,14c-2.67,0 -8,1.34 -8,4v2h16v-2c0,-2.66 -5.33,-4 -8,-4z" />
 </vector>
 `,
     },
@@ -1155,7 +1524,7 @@ class MainActivity : AppCompatActivity() {
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#4F46E5"
+        android:fillColor="#FFFFFF"
         android:pathData="M20,2H4C2.9,2 2,2.9 2,4v18l4,-4h14c1.1,0 2,-0.9 2,-2V4C22,2.9 21.1,2 20,2zM9,11H7V9h2V11zM13,11h-2V9h2V11zM17,11h-2V9h2V11z" />
 </vector>
 `,
@@ -1169,7 +1538,7 @@ class MainActivity : AppCompatActivity() {
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#16A34A"
+        android:fillColor="#FFFFFF"
         android:pathData="M12.04,2C6.58,2 2.13,6.45 2.13,11.91c0,1.75 0.46,3.45 1.32,4.95L2.05,22l5.25,-1.38c1.45,0.79 3.08,1.21 4.74,1.21 5.46,0 9.91,-4.45 9.91,-9.91S17.5,2 12.04,2zM17.46,15.89c-0.23,0.65 -1.35,1.25 -1.87,1.33 -0.49,0.07 -1.11,0.1 -1.79,-0.12 -0.41,-0.13 -0.94,-0.3 -1.62,-0.59 -2.85,-1.23 -4.71,-4.11 -4.85,-4.3 -0.14,-0.19 -1.15,-1.53 -1.15,-2.92s0.73,-2.07 0.99,-2.35c0.26,-0.28 0.56,-0.35 0.75,-0.35h0.54c0.17,0 0.4,-0.06 0.63,0.48 0.23,0.56 0.79,1.93 0.86,2.07 0.07,0.14 0.12,0.3 0.02,0.49 -0.09,0.19 -0.14,0.3 -0.28,0.47 -0.14,0.16 -0.29,0.36 -0.42,0.49 -0.14,0.14 -0.28,0.29 -0.12,0.56 0.16,0.28 0.73,1.2 1.56,1.94 1.07,0.96 1.98,1.25 2.26,1.39 0.28,0.14 0.44,0.12 0.61,-0.07 0.16,-0.19 0.7,-0.82 0.89,-1.1 0.19,-0.28 0.37,-0.23 0.63,-0.14 0.26,0.09 1.63,0.77 1.91,0.91 0.28,0.14 0.47,0.21 0.54,0.33 0.07,0.12 0.07,0.68 -0.16,1.33z" />
 </vector>
 `,
@@ -1183,7 +1552,7 @@ class MainActivity : AppCompatActivity() {
     android:viewportWidth="24"
     android:viewportHeight="24">
     <path
-        android:fillColor="#0D9488"
+        android:fillColor="#FFFFFF"
         android:pathData="M12.04,2C6.58,2 2.13,6.45 2.13,11.91c0,1.75 0.46,3.45 1.32,4.95L2.05,22l5.25,-1.38c1.45,0.79 3.08,1.21 4.74,1.21 5.46,0 9.91,-4.45 9.91,-9.91S17.5,2 12.04,2zM13.3,16.2H9.2V7.8h3.7c1.6,0 2.7,0.85 2.7,2.2 0,0.88 -0.45,1.5 -1.12,1.82 0.88,0.28 1.45,0.96 1.45,1.98 0,1.52 -1.08,2.4 -2.63,2.4zM11.1,9.3v1.8h1.55c0.64,0 1.04,-0.34 1.04,-0.9s-0.4,-0.9 -1.04,-0.9H11.1zM11.1,12.5v2.15h1.85c0.72,0 1.15,-0.38 1.15,-1.08 0,-0.69 -0.45,-1.07 -1.18,-1.07H11.1z" />
 </vector>
 `,

@@ -1,7 +1,7 @@
 import { ActionType, AppSettings, HistoryEntry, SimulatedDevice } from '../types/directbar';
 import { DEFAULT_DEVICE, DEFAULT_SETTINGS, SEEDED_HISTORY, STORAGE_KEYS } from '../data/constants';
 
-const VALID_ACTIONS: ActionType[] = ['call', 'sms', 'whatsapp', 'whatsapp_business'];
+const VALID_ACTIONS: ActionType[] = ['call', 'contact', 'sms', 'whatsapp', 'whatsapp_business'];
 
 function normalizeOrder(order: unknown): ActionType[] {
   if (!Array.isArray(order)) return [...DEFAULT_SETTINGS.iconOrder];
@@ -12,6 +12,14 @@ function normalizeOrder(order: unknown): ActionType[] {
   return Array.from(new Set(unique));
 }
 
+function normalizeEnabled(enabled: unknown): ActionType[] {
+  if (!Array.isArray(enabled)) return [...DEFAULT_SETTINGS.enabledActions];
+  const unique = Array.from(
+    new Set(enabled.filter((item): item is ActionType => VALID_ACTIONS.includes(item as ActionType)))
+  );
+  return unique.length > 0 ? unique : [...DEFAULT_SETTINGS.enabledActions];
+}
+
 export function loadSettings(): AppSettings {
   try {
     const raw = localStorage.getItem(STORAGE_KEYS.settings);
@@ -19,6 +27,7 @@ export function loadSettings(): AppSettings {
     const parsed = JSON.parse(raw) as Partial<AppSettings>;
     return {
       iconOrder: normalizeOrder(parsed.iconOrder),
+      enabledActions: normalizeEnabled(parsed.enabledActions),
       defaultCountryCode:
         typeof parsed.defaultCountryCode === 'string' && parsed.defaultCountryCode.replace(/\D/g, '')
           ? parsed.defaultCountryCode.replace(/\D/g, '').slice(0, 4)
@@ -53,6 +62,7 @@ export function loadDevice(): SimulatedDevice {
           ? parsed.installedWhatsAppBusiness
           : DEFAULT_DEVICE.installedWhatsAppBusiness,
       activeSampleApp:
+        parsed.activeSampleApp === 'dialer' ||
         parsed.activeSampleApp === 'browser' ||
         parsed.activeSampleApp === 'email' ||
         parsed.activeSampleApp === 'notes' ||

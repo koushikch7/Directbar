@@ -9,6 +9,13 @@
     android:paddingHorizontal="12dp"
     android:paddingVertical="8dp">
 
+    <CheckBox
+        android:id="@+id/cbActionEnabled"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:minWidth="0dp"
+        android:paddingEnd="6dp" />
+
     <TextView
         android:id="@+id/tvActionName"
         android:layout_width="0dp"

@@ -1,36 +1,32 @@
 # DirectBar — Native Android Project
 
-DirectBar adds a fast **Call, SMS, WhatsApp, and WhatsApp Business** floating action bar to Android's system-wide text selection menu (`ACTION_PROCESS_TEXT`). It checks whether WhatsApp (`com.whatsapp`) and WhatsApp Business (`com.whatsapp.w4b`) are installed before showing their icons, and lets you choose the exact icon order.
+DirectBar puts **Call, Contact, Message, WhatsApp, and WhatsApp Business** together in a **single inline floating icon pill** right above your selected phone number — in your exact custom order, automatically hiding WhatsApp or WhatsApp Business when not installed.
 
 ## Pre-Configured Defaults (Baked From Your Studio Session)
-- **Icon Order:** call -> sms -> whatsapp -> whatsapp_business
+- **Icon Order:** call -> contact -> sms -> whatsapp -> whatsapp_business
+- **Visible Actions:** call, contact, sms, whatsapp, whatsapp_business
 - **Default Country Code:** +91
 - **Strip Leading Trunk Zero:** Enabled
 - **Starter Message:** "Hi, I am reaching out regarding your inquiry."
 - **Include Message in SMS:** Disabled
 
+## Why an Inline Accessibility Pill?
+Android restricts third-party apps from reordering or injecting colored icons directly into the OS's built-in `FloatingToolbar`. DirectBar solves this with two complementary modes:
+1. **Inline Floating Pill (Recommended, zero popup & zero ⋮ menu):** Powered by `DirectBarAccessibilityService` (`TYPE_ACCESSIBILITY_OVERLAY`, no extra overlay permission needed). The moment you highlight a phone number (e.g. in the Dialer, Messages, or other input fields), DirectBar displays a sleek dark pill with your ordered **Call, Contact, Message, WhatsApp, and WhatsApp Business** icons right above the number.
+2. **One-Tap Overflow Shortcuts (zero popup fallback):** Individual `ACTION_PROCESS_TEXT` entries labeled **WhatsApp** and **WhatsApp Business** (auto-enabled/disabled depending on which apps are installed). Tapping them opens the direct chat immediately without showing any popup sheet.
+
+## Enabling the Inline Floating Pill (One-Time Setup)
+1. Install `app-debug.apk` and open **DirectBar**.
+2. Tap **Enable Inline Floating Bar** to open Android Accessibility Settings.
+3. On **Android 13/14/15** with a sideloaded APK, if the DirectBar switch is grayed out ("Restricted setting"):
+   - Go to **Settings -> Apps -> DirectBar -> ⋮ (top right) -> Allow restricted settings**.
+   - Return to **Accessibility -> Downloaded apps -> DirectBar** and toggle it **On**.
+
 ## Compatibility
 - **Minimum SDK:** Android 6.0 Marshmallow (API 23)
 - **Target SDK:** Android 15 (API 35)
-- **Works across:** Pixel, Samsung One UI, Xiaomi HyperOS, OnePlus/OxygenOS, Motorola, and Android tablets.
-- **Android 11+ Package Visibility:** Declares explicit `<queries>` entries in `AndroidManifest.xml` for `com.whatsapp` and `com.whatsapp.w4b`.
+- **Android 11+ Package Visibility:** Declares explicit `<queries>` entries for `com.whatsapp`, `com.whatsapp.w4b`, `ACTION_DIAL`, `ACTION_INSERT`, and `ACTION_SENDTO`.
 
-## Option A: Get an Installable APK Without Installing Android Studio (Recommended)
-This project includes a ready-to-run GitHub Actions workflow (`.github/workflows/build-apk.yml`).
-1. Extract this ZIP archive.
-2. Create a new free repository on **GitHub** (public or private) and upload all extracted files (make sure the `.github` folder is included).
-3. Open the **Actions** tab in your GitHub repository — the **Build DirectBar Android APK** workflow runs automatically (~2 minutes).
-4. Once it finishes with a green checkmark, click the workflow run and download **DirectBar-debug-apk** under **Artifacts**.
-5. Unzip it on your Android phone, tap `app-debug.apk`, allow "Install unknown apps" when prompted, and install.
-
-## Option B: Build APK Locally in Android Studio
-1. Extract this ZIP folder anywhere on your computer.
-2. Open **Android Studio** (Ladybug or newer) and select **Open**, then pick the extracted `DirectBar-Android` folder.
-3. Wait for Gradle Sync to finish.
-4. Connect your Android phone with **USB Debugging** enabled and press **Run**, or generate an APK via **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.
-
-## How to Use on Your Phone
-1. Highlight any phone number in Chrome, Gmail, Messages, PDF reader, or Notes.
-2. Tap **DirectBar** in the floating text selection bar (on some devices, tap the three dots **⋮** overflow menu first).
-3. DirectBar checks which WhatsApp apps are installed right now, hides any uninstalled one, and opens your custom-ordered icon bar instantly.
-4. Open the **DirectBar** app icon anytime to reorder icons, change the default country code, edit your starter message, or view local recent history.
+## Building the APK
+- **GitHub Actions (Cloud, no Android Studio needed):** Push to GitHub and download **DirectBar-debug-apk** from the **Actions** tab.
+- **Android Studio (Local):** Open the project, wait for Gradle Sync, and select **Build -> Build Bundle(s) / APK(s) -> Build APK(s)**.

@@ -83,9 +83,12 @@ export function resolveMessageTemplate(template: string, e164: string): string {
 
 export function getVisibleActions(
   iconOrder: ActionType[],
-  device: Pick<SimulatedDevice, 'installedWhatsApp' | 'installedWhatsAppBusiness'>
+  device: Pick<SimulatedDevice, 'installedWhatsApp' | 'installedWhatsAppBusiness'>,
+  enabledActions?: ActionType[]
 ): ActionType[] {
+  const allowed = enabledActions ? new Set(enabledActions) : null;
   return iconOrder.filter((action) => {
+    if (allowed && !allowed.has(action)) return false;
     if (action === 'whatsapp') return device.installedWhatsApp;
     if (action === 'whatsapp_business') return device.installedWhatsAppBusiness;
     return true;
@@ -105,6 +108,17 @@ export function buildAndroidIntent(
       action,
       intentAction: 'Intent.ACTION_DIAL',
       uri: `tel:${parsed.e164}`,
+      targetPackage: null,
+      displayLabel: meta.label,
+      messageText: '',
+    };
+  }
+
+  if (action === 'contact') {
+    return {
+      action,
+      intentAction: 'Intent.ACTION_INSERT',
+      uri: `content://com.android.contacts/contacts?phone=${encodeURIComponent(parsed.e164)}`,
       targetPackage: null,
       displayLabel: meta.label,
       messageText: '',

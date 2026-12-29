@@ -18,7 +18,7 @@ export function AndroidProjectView({
 }: AndroidProjectViewProps) {
   const files = useMemo(() => generateAndroidProjectFiles(settings), [settings]);
   const [selectedPath, setSelectedPath] = useState<string>(
-    'app/src/main/java/com/directbar/app/ProcessTextActivity.kt'
+    'app/src/main/java/com/directbar/app/DirectBarAccessibilityService.kt'
   );
   const [copied, setCopied] = useState(false);
 

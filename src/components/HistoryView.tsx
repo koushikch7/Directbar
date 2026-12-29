@@ -17,7 +17,8 @@ interface HistoryViewProps {
 const FILTER_OPTIONS: Array<{ id: 'all' | ActionType; label: string }> = [
   { id: 'all', label: 'All' },
   { id: 'call', label: 'Call' },
-  { id: 'sms', label: 'SMS' },
+  { id: 'contact', label: 'Contact' },
+  { id: 'sms', label: 'Message' },
   { id: 'whatsapp', label: 'WhatsApp' },
   { id: 'whatsapp_business', label: 'Business' },
 ];
